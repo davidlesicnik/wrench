@@ -12,7 +12,7 @@ export function requestUpstream(url, options) {
   return new Promise((resolve, reject) => {
     const body = options.body?.toString()
     const headers = { ...options.headers }
-    if (body !== undefined) headers['content-type'] = 'application/x-www-form-urlencoded'
+    if (body !== undefined) headers['content-type'] ??= 'application/x-www-form-urlencoded'
     const request = transport.request(url, { agent: agents[url.protocol], method: options.method || 'GET', headers, signal: AbortSignal.timeout(45000) }, response => {
       const chunks = []
       response.on('error', reject)

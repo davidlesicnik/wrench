@@ -4,6 +4,7 @@ import { expenseKey, formatExpenseAmount, numberValue, type LoadedExpense } from
 import { Icon } from './Icon'
 import { playHaptic } from './haptics'
 import { usePanelSheet } from './usePanelSheet'
+import { odometerUnit, type Vehicle } from './vehicles'
 
 const expenseIcons = { Fuel: 'fuel', Service: 'tool', Repair: 'repair', Upgrade: 'upgrade', Tax: 'receipt' } as const
 
@@ -19,7 +20,11 @@ function activityKey(row: LoadedExpense) {
   return row.activityId ?? expenseKey(row)
 }
 
-function ExpenseDetail({ row, unit, close }: { row: LoadedExpense, unit: string, close: () => void }) {
+export type EditExpense = (row: LoadedExpense, trigger: HTMLButtonElement) => void
+
+function ExpenseDetail({ row, unit, close, edit, editInLubeLogger }: {
+  row: LoadedExpense, unit: string, close: () => void, edit?: () => void, editInLubeLogger: boolean
+}) {
   const { dialog, swipe, dismiss } = usePanelSheet(() => {
     playHaptic('impact')
     dismiss(close)
@@ -41,21 +46,28 @@ function ExpenseDetail({ row, unit, close }: { row: LoadedExpense, unit: string,
     {row.syncStatus && <p className="home-note" role="status">{row.syncStatus}</p>}
     <p><strong>{formatExpenseAmount(row.cents)}</strong>{odometer !== null && <> · {reading.format(odometer)} {unit}</>}</p>
     {row.notes && <p className="expense-notes">{row.notes}</p>}
+    {edit && <button type="button" onClick={edit}>Edit expense</button>}
+    {editInLubeLogger && <a href="/api/manage-lubelogger" target="_blank" rel="noopener noreferrer">Edit in LubeLogger</a>}
   </dialog>
 }
 
-export function ExpenseActivity({ rows, detailRows, unit, showNotes = false }: {
+export function ExpenseActivity({ rows, detailRows, vehicle, showNotes = false, editExpense }: {
   rows: LoadedExpense[]
   detailRows: LoadedExpense[]
-  unit: string
+  vehicle: Vehicle
   showNotes?: boolean
+  editExpense?: EditExpense
 }) {
   const { key } = useLocation()
+  const unit = odometerUnit(vehicle)
   const list = useRef<HTMLUListElement>(null)
   const [selected, setSelected] = useState<{ row: LoadedExpense, trigger: HTMLButtonElement } | null>(null)
   const selectedRow = selected && (rows.find(row => activityKey(row) === activityKey(selected.row))
     ?? detailRows.find(row => activityKey(row) === activityKey(selected.row))
     ?? (selected.row.syncStatus ? null : selected.row))
+  const canEdit = editExpense && selectedRow?.version && /^[1-9]\d*$/.test(String(selectedRow.id)) &&
+    !selectedRow.syncStatus && !selectedRow.pendingConfirmation
+  const editInLubeLogger = Boolean(canEdit && selectedRow.type === 'Fuel' && vehicle.isElectric !== false)
   useEffect(() => setSelected(null), [key])
   useEffect(() => {
     if (selected && !selectedRow) {
@@ -85,6 +97,10 @@ export function ExpenseActivity({ rows, detailRows, unit, showNotes = false }: {
         <strong className="expense-cost">{formatExpenseAmount(row.cents)}</strong><Icon name="chevron"/>
       </button></li>
     })}</ul>
-    {selectedRow && <ExpenseDetail row={selectedRow} unit={unit} close={closeDetail}/>}
+    {selectedRow && <ExpenseDetail row={selectedRow} unit={unit} close={closeDetail} editInLubeLogger={editInLubeLogger}
+      edit={canEdit && !editInLubeLogger ? () => {
+          setSelected(null)
+          editExpense(selectedRow, selected.trigger)
+        } : undefined}/>}
   </>
 }

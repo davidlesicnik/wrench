@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 for (const type of ['Fuel', 'Service', 'Repair', 'Upgrade', 'Tax']) {
-  test('adds a vehicle-specific ' + type + ' expense', async ({page, browserName}) => {
+  test('adds and edits a vehicle-specific ' + type + ' expense', async ({page, browserName}) => {
     const note = browserName + ' ' + type + ' receipt'
     await page.goto('/')
     await page.getByRole('link', {name:/Example Tourer/}).click()
@@ -18,12 +18,131 @@ for (const type of ['Fuel', 'Service', 'Repair', 'Upgrade', 'Tax']) {
     await expect(page.getByText(note, {exact:true})).toBeVisible()
     await page.reload()
     await expect(page.getByText(note, {exact:true})).toBeVisible()
+
+    await page.getByRole('button', { name: new RegExp(note) }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Edit expense' }).click()
+    const editor = page.getByRole('dialog', { name: 'Edit expense' })
+    await expect(editor.getByLabel('Total cost')).toHaveValue('12.34')
+    if (type !== 'Tax') {
+      await expect(editor.getByLabel('Odometer (km)')).toHaveValue('100')
+      await editor.getByLabel('Odometer (km)').fill('120')
+    }
+    if (type === 'Fuel') {
+      await expect(editor.getByLabel('Fuel consumed')).toHaveValue('2.345')
+      await expect(editor.getByRole('switch', { name: 'Filled to full' })).toBeChecked()
+      await editor.getByRole('switch', { name: 'Filled to full' }).uncheck()
+    } else await expect(editor.getByLabel('Description')).toHaveValue('Fixture entry')
+    await editor.getByLabel('Date', { exact: true }).fill('2025-03-05')
+    await editor.getByLabel('Total cost').fill('56.78')
+    await editor.getByLabel('Notes').fill('Updated ' + note)
+    await editor.getByRole('button', { name: 'Save changes' }).press('Enter')
+    await expect(page.getByRole('status').filter({ hasText: 'Expense updated.' })).toBeVisible()
+    await expect(page.getByText(note, { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: /March 2025.*Total/ })).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Category' })).toBeFocused()
+    await page.reload()
+    const updated = page.getByRole('button', { name: new RegExp('Updated ' + note) })
+    await expect(updated).toContainText('56.78')
+    if (type !== 'Tax') await expect(updated).toContainText('120 km')
+    if (type === 'Fuel') {
+      await updated.click()
+      await page.getByRole('dialog').getByRole('button', { name: 'Edit expense' }).click()
+      await expect(editor.getByRole('switch', { name: 'Filled to full' })).not.toBeChecked()
+      await editor.getByRole('button', { name: 'Cancel' }).click()
+      await expect(updated).toBeFocused()
+    }
+
     await page.getByRole('link', {name:/My vehicles/}).click()
     await page.getByRole('link', {name:/Example Volt/}).click()
     await page.getByRole('link', { name: 'View all' }).click()
     await expect(page.getByText('No expenses yet.')).toBeVisible()
   })
 }
+
+test('directs EV charge edits to LubeLogger and rejects writes from older clients', async ({ page, request, baseURL }) => {
+  const path = '/api/vehicles/3/expenses'
+  const { rows } = await (await request.get(path)).json()
+  const charge = rows.find((row: { notes?: string }) => row.notes === 'Second charge')
+  expect(charge.fuelConsumed).toBe(30)
+
+  await page.goto('/vehicles/3/expenses')
+  await page.getByRole('button', { name: /Second charge/ }).click()
+  const detail = page.getByRole('dialog', { name: 'Fuel' })
+  await expect(detail.getByRole('link', { name: 'Edit in LubeLogger' })).toHaveAttribute('href', '/api/manage-lubelogger')
+  await expect(detail.getByRole('button', { name: 'Edit expense' })).toHaveCount(0)
+
+  const rejected = await request.put(`${path}/${charge.id}`, {
+    headers: { origin: baseURL! }, data: { type: 'Fuel', version: charge.version, changes: { notes: 'Notes-only edit' } }
+  })
+  expect(rejected.status()).toBe(422)
+  const after = await (await request.get(path)).json()
+  expect(after.rows).toContainEqual(charge)
+})
+
+test('validates changed readings while allowing notes edits on older expenses', async ({ page, request, baseURL, browserName }) => {
+  const path = '/api/vehicles/9/expenses'
+  const note = 'Imported reading ' + browserName
+  const { rows } = await (await request.get(path)).json()
+  const record = rows.find((row: { notes?: string }) => row.notes === note)
+  for (const changes of [{ odometer: '-2' }, { fuelConsumed: '-1' }]) {
+    const response = await request.put(`${path}/${record.id}`, {
+      headers: { origin: baseURL! }, data: { type: 'Fuel', version: record.version, changes }
+    })
+    expect(response.status()).toBe(400)
+  }
+
+  await page.goto('/vehicles/9/expenses')
+  await page.getByRole('button', { name: new RegExp(note) }).click()
+  await page.getByRole('button', { name: 'Edit expense' }).click()
+  const editor = page.getByRole('dialog', { name: 'Edit expense' })
+  const odometer = editor.getByLabel('Odometer (mi)')
+  const fuel = editor.getByLabel('Fuel consumed')
+  const save = editor.getByRole('button', { name: 'Save changes' })
+  await odometer.fill('-2')
+  await save.click()
+  await expect(editor.getByRole('alert')).toContainText('nonnegative odometer reading')
+  await odometer.fill('-1')
+  await fuel.fill('-1')
+  await save.click()
+  await expect(editor.getByRole('alert')).toContainText('fuel amount greater than zero')
+  await fuel.fill('0')
+
+  await editor.getByLabel('Notes').fill('Updated ' + note)
+  await save.click()
+  await expect(page.getByText('Updated ' + note, { exact: true })).toBeVisible()
+  const after = await (await request.get(path)).json()
+  expect(after.rows).toContainEqual(expect.objectContaining({ id: record.id, odometer: -1, fuelConsumed: 0, notes: 'Updated ' + note }))
+})
+
+test('keeps a Home expense draft open if a newer version is already saved', async ({ page }) => {
+  await page.route('**/api/vehicles/7/expenses/*', route => route.fulfill({ status: 409 }))
+  await page.clock.setFixedTime(new Date('2026-11-30T12:00:00Z'))
+  await page.goto('/vehicles/7/home')
+  const record = page.getByRole('button', { name: /Tire rotation/ })
+  await record.click()
+  await page.getByRole('button', { name: 'Edit expense' }).click()
+  const editor = page.getByRole('dialog', { name: 'Edit expense' })
+  await editor.getByLabel('Notes').fill('Unsaved edit')
+  await editor.getByRole('button', { name: 'Save changes' }).click()
+  await expect(editor.getByRole('alert')).toContainText('This expense has changed.')
+  await expect(editor.getByLabel('Notes')).toHaveValue('Unsaved edit')
+  await page.goBack()
+  await page.getByRole('dialog', { name: 'Discard expense?' }).getByRole('button', { name: 'Discard', exact: true }).click()
+  await expect(record).toBeFocused()
+})
+
+test('rejects stale changes and edits to an expense on another vehicle', async ({ request, baseURL }) => {
+  const history = await request.get('/api/vehicles/7/expenses')
+  expect(history.ok()).toBe(true)
+  const { rows } = await history.json()
+  const tireRotation = rows.find((row: { description?: string }) => row.description === 'Tire rotation')
+  const data = { type: 'Service', version: tireRotation.version, changes: { cost: '999.99' } }
+  const headers = { origin: baseURL! }
+  const wrongVehicle = await request.put(`/api/vehicles/2/expenses/${tireRotation.id}`, { headers, data })
+  expect(wrongVehicle.status()).toBe(404)
+  const stale = await request.put(`/api/vehicles/7/expenses/${tireRotation.id}`, { headers, data: { ...data, version: 'stale' } })
+  expect(stale.status()).toBe(409)
+})
 
 test('keeps a rejected entry editable and prevents resubmission after an unconfirmed save', async ({ page }) => {
   let writes = 0

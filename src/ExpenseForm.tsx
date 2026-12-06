@@ -1,21 +1,23 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { todayDate, types } from './expenseHistory'
+import { todayDate, types, type LoadedExpense } from './expenseHistory'
 import { playHaptic } from './haptics'
 import { Switch } from './Switch'
 import type { ExpenseInput } from './offlineEntries'
 import { usePanelSheet } from './usePanelSheet'
 
-function formValues(form: HTMLFormElement) {
-  return JSON.stringify(Array.from(new FormData(form)))
+function formValues(data: FormData) {
+  return JSON.stringify(Array.from(data))
 }
 
-export function ExpenseForm({ url, close, saved, linked, enqueue, unit }: {
+export function ExpenseForm({ url, close, saved, linked, enqueue, unit, edit }: {
   unit: string
   enqueue?: (body: ExpenseInput) => Promise<void>
   url?: string, close: () => void, saved: () => void,
   linked?: { description: string, fields: ReactNode, submit: (form: FormData) => Promise<void> }
+  edit?: { row: LoadedExpense, submit: (changes: ExpenseInput) => Promise<void> }
 }) {
-  const [type, setType] = useState(linked ? 'Service' : 'Fuel')
+  const row = edit?.row
+  const [type, setType] = useState(row?.type ?? (linked ? 'Service' : 'Fuel'))
   const [removal, setRemoval] = useState<FormData | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -23,14 +25,14 @@ export function ExpenseForm({ url, close, saved, linked, enqueue, unit }: {
   const [uncertain, setUncertain] = useState(false)
   const sending = useRef(false)
   const form = useRef<HTMLFormElement>(null)
-  const initialValues = useRef('')
+  const initialValues = useRef<FormData | null>(null)
   const previousFocus = useRef<HTMLElement | null>(null)
   const keepEditing = useRef<HTMLButtonElement>(null)
   const { dialog, swipe, dismiss, isClosing } = usePanelSheet(() => requestDismiss(true), '.editor-fields')
 
   useEffect(() => {
     const sheet = dialog.current!
-    initialValues.current = formValues(form.current!)
+    initialValues.current = new FormData(form.current!)
     sheet.showModal()
     return () => sheet.close()
   }, [])
@@ -47,7 +49,7 @@ export function ExpenseForm({ url, close, saved, linked, enqueue, unit }: {
     if (sending.current || confirmDiscard || isClosing()) return
     if (removal) { setRemoval(null); return }
     const fields = form.current!
-    if (uncertain || (formValues(fields) === initialValues.current
+    if (uncertain || (formValues(new FormData(fields)) === formValues(initialValues.current!)
       && !Array.from(fields.querySelectorAll('input')).some(input => input.validity.badInput))) {
       if (fromSwipe) playHaptic('impact')
       dismiss(close)
@@ -82,6 +84,26 @@ export function ExpenseForm({ url, close, saved, linked, enqueue, unit }: {
     setBusy(true)
     setError('')
     try {
+      if (edit) {
+        const initial = initialValues.current!
+        const changes: ExpenseInput = Object.fromEntries([...data].filter(([field, value]) => value !== initial.get(field)))
+        for (const flag of ['isFillToFull', 'missedFuelUp']) {
+          if (data.has(flag) !== initial.has(flag)) changes[flag] = data.has(flag)
+          else delete changes[flag]
+        }
+        if (!Object.keys(changes).length) { dismiss(close); return }
+        if (changes.odometer !== undefined && (!/^\d+$/.test(String(changes.odometer)) || Number(changes.odometer) > 2147483647)) {
+          reportSaveProblem(unit === 'h' ? 'Enter a valid, nonnegative number of operating hours.' : 'Enter a valid, nonnegative odometer reading.')
+          return
+        }
+        if (changes.fuelConsumed !== undefined && Number(changes.fuelConsumed) <= 0) {
+          reportSaveProblem('Enter a fuel amount greater than zero.')
+          return
+        }
+        await edit.submit(changes)
+        dismiss(saved, true)
+        return
+      }
       if (linked) { await linked.submit(data); dismiss(saved, true); return }
       if (enqueue) { await enqueue(body); dismiss(saved, true); return }
       const response = await fetch(url!, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -96,7 +118,7 @@ export function ExpenseForm({ url, close, saved, linked, enqueue, unit }: {
       }
       throw new Error()
     } catch (cause) {
-      if (linked || enqueue) { reportSaveProblem(cause instanceof Error ? cause.message : 'Could not save on this device.'); return }
+      if (edit || linked || enqueue) { reportSaveProblem(cause instanceof Error ? cause.message : 'Could not save on this device.'); return }
       setUncertain(true)
       reportSaveProblem('Save could not be confirmed. Check the expense list before entering it again.', 'warning')
     } finally {
@@ -115,31 +137,34 @@ export function ExpenseForm({ url, close, saved, linked, enqueue, unit }: {
   <form ref={form} hidden={confirmDiscard || removal !== null} onSubmit={submit}>
     <header className="editor-bar sheet-swipe-area" {...swipe}>
       <button className="secondary" type="button" autoFocus disabled={busy} onClick={() => requestDismiss()}>{uncertain ? 'Close' : 'Cancel'}</button>
-      <h2 id="expense-title">{linked ? "Record service" : "Add expense"}</h2>
-      <button aria-label={linked || enqueue ? "Save on this device" : "Save expense"} disabled={busy || uncertain}>{busy ? 'Saving…' : 'Save'}</button>
+      <h2 id="expense-title">{edit ? 'Edit expense' : linked ? 'Record service' : 'Add expense'}</h2>
+      <button aria-label={edit ? 'Save changes' : linked || enqueue ? 'Save on this device' : 'Save expense'} disabled={busy || uncertain}>{busy ? 'Saving…' : 'Save'}</button>
     </header>
     {error && <p className="editor-error" role="alert">{error}</p>}
     <div className="editor-fields">
       <fieldset disabled={busy || uncertain} aria-label="Expense details">
-        {!linked && <label>Expense type<select name="type" value={type} onChange={event => {
+        {!linked && !edit && <label>Expense type<select name="type" value={type} onChange={event => {
           playHaptic('selection')
           setType(event.target.value)
         }}>{types.map(t => <option key={t}>{t}</option>)}</select></label>}
-        <label>Date<input type="date" name="date" defaultValue={today} required/></label>
-        <label>Total cost<input type="number" inputMode="decimal" min="0" step=".01" name="cost" placeholder="0.00" required/></label>
+        <label>Date<input type="date" name="date" defaultValue={row?.calendarDate ?? today} required/></label>
+        <label>Total cost<input type="number" inputMode="decimal" min={edit ? undefined : '0'} step={edit ? 'any' : '.01'}
+          name="cost" defaultValue={row?.cost} placeholder="0.00" required/></label>
         {type !== 'Tax' && <label>{unit === 'h' ? 'Operating hours (h)' : `Odometer (${unit})`}
-          <input type="number" inputMode="numeric" min="0" step="1" name="odometer" placeholder="0" required/></label>}
+          <input type="number" inputMode="numeric" min={edit ? undefined : '0'} step="1" name="odometer"
+            defaultValue={row?.odometer ?? undefined} placeholder="0" required/></label>}
         {type === 'Fuel'
-          ? <label>Fuel consumed<input type="number" inputMode="decimal" min=".001" step=".001" name="fuelConsumed" required/></label>
-          : <label>Description<input name="description" defaultValue={linked?.description} required/></label>}
+          ? <label>Fuel consumed<input type="number" inputMode="decimal" min={edit ? undefined : '.001'} step={edit ? 'any' : '.001'}
+            name="fuelConsumed" defaultValue={row?.fuelConsumed ?? undefined} required/></label>
+          : <label>Description<input name="description" defaultValue={row?.description ?? linked?.description} required/></label>}
       </fieldset>
-      {(type === 'Fuel' || type === 'Tax') && <fieldset className="editor-options" disabled={busy || uncertain} aria-label="Options">
-        {type === 'Fuel' ? <><Switch label="Filled to full" name="isFillToFull" defaultChecked/>
-          <Switch label="Missed fuel-up" name="missedFuelUp"/>
+      {(type === 'Fuel' || (type === 'Tax' && !edit)) && <fieldset className="editor-options" disabled={busy || uncertain} aria-label="Options">
+        {type === 'Fuel' ? <><Switch label="Filled to full" name="isFillToFull" defaultChecked={String(row?.isFillToFull).toLowerCase() !== 'false'}/>
+          <Switch label="Missed fuel-up" name="missedFuelUp" defaultChecked={String(row?.missedFuelUp).toLowerCase() === 'true'}/>
         </> : <Switch label="Recurring tax" name="isRecurring"/>}
       </fieldset>}
       <fieldset disabled={busy || uncertain}>
-        <label>Notes<textarea name="notes" rows={2}/></label>
+        <label>Notes<textarea name="notes" rows={2} defaultValue={row?.notes}/></label>
       </fieldset>
       {linked && <fieldset disabled={busy}>{linked.fields}</fieldset>}
     </div>
