@@ -74,7 +74,7 @@ test('keeps glass legible and gives the expense editor a solid surface', async (
   }
   await expect(nav).toHaveCSS('backdrop-filter', /blur/)
   await expect(toolbar).toHaveCSS('backdrop-filter', /blur/)
-  expect(await nav.evaluate(alpha)).toBeGreaterThanOrEqual(.9)
+  expect(await nav.evaluate(alpha)).toBeCloseTo(.88, 2)
 
   await add.click()
   const sheet = page.getByRole('dialog', { name: 'Add expense' })

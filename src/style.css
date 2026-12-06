@@ -672,24 +672,23 @@ input, select, textarea {
     -webkit-backdrop-filter: var(--glass-blur);
     backdrop-filter: var(--glass-blur);
   }
-  .bottom-nav, .toolbar-button {
-    background-color: color-mix(in srgb, var(--paper) 52%, transparent);
-    box-shadow: var(--glass-edge), var(--glass-shadow);
-  }
-  .bottom-nav { background-color: color-mix(in srgb, var(--paper) 94%, transparent); }
+  .bottom-nav { background-color: color-mix(in srgb, var(--paper) 88%, transparent); }
   .bottom-nav-lens::before {
-    border-color: var(--glass-rim);
-    background: var(--glass-sheen) color-mix(in srgb, var(--action) 12%, transparent);
-    box-shadow: var(--glass-edge), 0 2px 5px rgb(0 0 0 / 12%);
+    border-color: color-mix(in srgb, var(--action) 18%, transparent);
+    background: color-mix(in srgb, var(--action) 7%, transparent);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 7%);
   }
   .bottom-nav-items[data-pressing=true] .bottom-nav-lens::before {
-    box-shadow: var(--glass-edge), 0 4px 10px rgb(0 0 0 / 19%);
+    box-shadow: 0 2px 6px rgb(0 0 0 / 12%);
   }
   .panel-toolbar[data-compact=true] {
     background-color: color-mix(in srgb, var(--canvas) 56%, transparent);
-    box-shadow: inset 0 -1px 0 var(--glass-rim);
+    box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--glass-rim) 65%, transparent);
   }
-  .toolbar-button { --glass-shadow: 0 2px 6px rgb(0 0 0 / 10%); }
+  .toolbar-button {
+    background-color: color-mix(in srgb, var(--paper) 44%, transparent);
+    box-shadow: 0 1px 3px light-dark(rgb(26 39 61 / 7%), rgb(0 0 0 / 16%));
+  }
   .panel-toolbar[data-compact=true] .toolbar-button {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
