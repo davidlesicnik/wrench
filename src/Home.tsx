@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import type { MouseEvent } from 'react'
 import { ExpenseActivity, type EditExpense } from './ExpenseActivity'
 import { Icon } from './Icon'
 import { LoadingRows } from './LoadingRows'
@@ -19,15 +20,15 @@ const kmPerMile = 1.609344
 
 type Overview = ReturnType<typeof homeOverview>
 
-export function HomeVehicleHeader({ vehicle, mileage, loading }: {
-  vehicle: Vehicle, mileage: Overview['mileage'], loading: boolean
+export function HomeVehicleHeader({ vehicle, mileage, loading, unavailable }: {
+  vehicle: Vehicle, mileage: Overview['mileage'], loading: boolean, unavailable: boolean
 }) {
   return <div className="home-vehicle">
-    <h1>{vehicle.make} {vehicle.model}</h1>
+    <h1 tabIndex={-1}>{vehicle.make} {vehicle.model}</h1>
     <p className="home-vehicle-meta">
       {mileage
         ? <span className="home-mileage">{reading.format(mileage.value)} {odometerUnit(vehicle)}</span>
-        : loading ? <span className="home-reading-placeholder" aria-hidden="true"/> : 'No reading yet'}
+        : loading ? <span className="home-reading-placeholder" aria-hidden="true"/> : unavailable ? 'Reading unavailable' : 'No reading yet'}
       {mileage && <span className="home-reading-date"><span className="visually-hidden">Recorded on </span>
         <time dateTime={mileage.date}>{longDate.format(new Date(mileage.date))}</time></span>}
     </p>
@@ -38,10 +39,11 @@ function reminderRemaining(reminder: Reminder, mileage: Overview['mileage']) {
   return reminder.remaining ?? (reminder.dueOdometer !== null && mileage ? reminder.dueOdometer - mileage.value : null)
 }
 
-export function Home({ vehicle, expenses, reminders, overview, today, pending, detailRows, editExpense }: {
+export function Home({ vehicle, expenses, reminders, overview, today, pending, detailRows, editExpense, addExpense }: {
   vehicle: Vehicle, expenses: ReturnType<typeof useExpenseHistory>, reminders: MaintenanceData,
   overview: Overview | null, today: string, pending: LoadedExpense[], detailRows: LoadedExpense[]
   editExpense?: EditExpense
+  addExpense: (event: MouseEvent<HTMLButtonElement>) => void
 }) {
   const { history, error, refresh } = expenses
   const expensesPath = `/vehicles/${vehicle.id}/expenses`
@@ -100,7 +102,8 @@ export function Home({ vehicle, expenses, reminders, overview, today, pending, d
       <header><h2 id="home-activity-title">Recent activity</h2><Link to={expensesPath} data-expense-return-focus
         state={{ resetExpenseCategory: true }}>View all</Link></header>
       {recent.length > 0 ? <ExpenseActivity rows={recent} detailRows={detailRows} vehicle={vehicle} editExpense={editExpense}/> : overview ?
-        <p className="panel-card home-note">{partial ? 'No activity in the available categories.' : 'No activity yet.'}</p>
+        <div className="panel-card"><p className="home-note">{partial ? 'No activity in the available categories.' : 'No activity yet.'}</p>
+          {!partial && <button className="secondary" onClick={addExpense}>Log an expense</button>}</div>
         : !error && <LoadingRows label="Loading vehicle activity…"/>}
     </section>
 

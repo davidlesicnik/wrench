@@ -32,24 +32,31 @@ function isVehicle(value: unknown): value is Vehicle {
     && (v.isElectric == null || typeof v.isElectric === 'boolean')
 }
 
-export type Garage = Owner & { vehicles: Vehicle[], offline: boolean, offlineReady: boolean, savedAt: number }
+export type Garage = Owner & { vehicles: Vehicle[], offline: boolean, offlineReady: boolean, savedAt: number, stale?: boolean }
+
+export class GarageAccessError extends Error {
+  constructor(readonly access: 'signIn' | 'denied') {
+    super(access === 'signIn' ? 'Your session expired. Sign in again to continue.' : 'Your account does not have access to this garage.')
+  }
+}
 
 export async function fetchVehicles(signal: AbortSignal): Promise<Garage> {
   const response = await vehicleRequest('/api/vehicles', { signal }).catch(() => null)
   if (!response) throw new Error('Could not reach Wrench. Check your connection and retry.')
   if (response.headers.has('X-Wrench-Auth')) {
-    throw new Error(response.status === 401 ? 'Your session expired. Reload Wrench to sign in.'
-      : response.status === 403 ? 'Your account does not have access to this garage.' : 'Authelia is unavailable. Try again.')
+    if (response.status === 401) throw new GarageAccessError('signIn')
+    if (response.status === 403) throw new GarageAccessError('denied')
+    throw new Error('The sign-in service is temporarily unavailable.')
   }
   const scope = response.headers.get('X-Wrench-Garage') ?? ''
   const account = response.headers.get('X-Wrench-Account') ?? ''
   const key = 'garage:' + account
   if (response.status >= 500 && scope) {
     const garage = await stored<Garage>(key).catch(() => undefined)
-    if (garage?.scope === scope) return { ...garage, offline: false, offlineReady: false }
+    if (garage?.scope === scope) return { ...garage, offline: false, offlineReady: false, stale: true }
   }
   if ([401, 403].includes(response.status)) throw new Error('Access denied. Check the LubeLogger API key configured in Compose.')
-  if (!response.ok) throw new Error('Could not load vehicles. Check the LubeLogger URL and connectivity from the container.')
+  if (!response.ok) throw new Error('Could not load vehicles from LubeLogger. Try again in a moment.')
   const vehicles: unknown = await response.json().catch(() => null)
   if (!Array.isArray(vehicles) || !vehicles.every(isVehicle)) throw new Error('Unexpected vehicle list. Check the LubeLogger URL in Compose.')
   const offline = response.headers.has('X-Wrench-Offline')

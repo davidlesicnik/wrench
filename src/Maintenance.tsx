@@ -8,9 +8,10 @@ import { todayDate } from './expenseHistory'
 import { odometerUnit, type Vehicle } from './vehicles'
 import { monthAt, urgencyLabels, type Reminder, type ReminderValues } from './reminders'
 import { workStatus, type MaintenanceData, type ServiceMatch, type Work } from './maintenanceData'
-import { MaintenanceSheet, RecordService, ReminderEditor } from './MaintenanceForms'
+import { ConfirmAction, MaintenanceSheet, RecordService, ReminderEditor } from './MaintenanceForms'
 import { playHaptic } from './haptics'
 import { useSheetSwipe } from './useSheetSwipe'
+import { useDraftKeys } from './editorDraft'
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' })
 const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })
@@ -18,7 +19,7 @@ const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', tim
 const labels = ['Agenda', 'Calendar', 'Mileage'] as const
 const dayMs = 86400000
 type View = typeof labels[number]
-type Sheet = { mode: 'add' } | { mode: 'detail' | 'edit' | 'schedule' | 'remove' | 'service', reminder: Reminder } |
+type Sheet = { mode: 'add' | 'import' } | { mode: 'detail' | 'edit' | 'schedule' | 'remove' | 'service', reminder: Reminder } |
   { mode: 'review', work: Work }
 
 function dueText(row: Reminder, unit: string, mileage: boolean, today: string) {
@@ -28,7 +29,7 @@ function dueText(row: Reminder, unit: string, mileage: boolean, today: string) {
     days > 1 && days <= 30 ? `In ${days} days` : days < -1 && days >= -30 ? `${-days} days ago` : dateFormat.format(new Date(row.dueDate)))
   const target = row.dueOdometer === null ? '' : `At ${row.dueOdometer.toLocaleString()} ${unit}`
   const remaining = distance === null ? target : distance < 0 ? `${(-distance).toLocaleString()} ${unit} overdue` :
-    distance === 0 ? 'Odometer target reached' : `${distance.toLocaleString()} ${unit} remaining`
+    distance === 0 ? `${unit === 'h' ? 'Operating hours' : 'Odometer'} target reached` : `${distance.toLocaleString()} ${unit} remaining`
   return mileage ? [target, row.dueDate && `by ${dateFormat.format(new Date(row.dueDate))}`, distance !== null && remaining].filter(Boolean).join(' · ')
     : [date, remaining].filter(Boolean).join(' · ')
 }
@@ -46,7 +47,7 @@ function Month({ month, today, selected, rows, setMonth, select }: {
   return <section className="panel-card maintenance-calendar" aria-label="Month calendar">
     <header className="maintenance-line">
       <button className="secondary" aria-label="Previous month" onClick={() => setMonth(monthAt(month, -1))}><Icon name="back"/></button>
-      <h3 aria-live="polite">{monthFormat.format(first)}</h3>
+      <h2 aria-live="polite">{monthFormat.format(first)}</h2>
       <button className="secondary" aria-label="Next month" onClick={() => setMonth(monthAt(month, 1))}><Icon name="chevron"/></button>
     </header>
     <div className="maintenance-days">
@@ -64,6 +65,13 @@ function Month({ month, today, selected, rows, setMonth, select }: {
         </button>
       })}
     </div>
+    <label className="calendar-date-picker">Choose a date<input type="date" value={selected || month} onChange={event => {
+      const value = event.currentTarget.value
+      if (!value) return
+      setMonth(monthAt(value, 0))
+      select(value)
+    }}/></label>
+    {rows.some(row => row.dueDate?.startsWith(month.slice(0, 7))) && <p className="home-note calendar-key" aria-hidden="true">● Reminder <span>▲ Overdue</span></p>}
   </section>
 }
 
@@ -125,9 +133,10 @@ export function Maintenance({ vehicle, data, add, closeAdd, active, enqueue, off
     return () => { activeKey.current = null }
   }, [active, key])
   useEffect(() => { setSheet(null); setActionError('') }, [key])
-  const content = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLHeadingElement>(null)
   const pull = useSheetSwipe(() => { if (window.scrollY <= 0 && !data.loading) void data.refresh() }, () => window.scrollY <= 0)
   const rows = data.snapshot?.rows ?? []
+  const drafts = useDraftKeys()
   const params = new URLSearchParams(search)
   const reminderId = params.get('reminder')
   const linkedReminder = active && rows.find(row => String(row.id) === reminderId)
@@ -142,7 +151,7 @@ export function Maintenance({ vehicle, data, add, closeAdd, active, enqueue, off
     ? [['Overdue', visible.filter(row => row.urgency === 3)], ['Due soon', visible.filter(row => row.urgency === 1 || row.urgency === 2)],
       ['Upcoming', visible.filter(row => row.urgency < 1)]] as const : [['', visible]] as const
   const next = scheduled.find(row => row.dueDate! >= monthAt(month, 1))
-  const heading = overdueOnly ? 'Overdue reminders' : view === 'Agenda' ? 'Your maintenance plan' : view === 'Mileage' ? 'Mileage reminders' :
+  const heading = overdueOnly ? 'Overdue reminders' : view === 'Agenda' ? 'Your maintenance plan' : view === 'Mileage' ? (unit === 'h' ? 'Operating hours reminders' : 'Mileage reminders') :
     selected ? dateFormat.format(new Date(selected)) : monthFormat.format(new Date(month))
   function close() {
     if (activeKey.current !== key) return
@@ -177,7 +186,8 @@ export function Maintenance({ vehicle, data, add, closeAdd, active, enqueue, off
   const addDate = view === 'Calendar' ? selected || (month === monthAt(today, 0) ? today : month) : today
 
   return <div className="maintenance-content" {...pull}>
-    <SegmentedControl label="Maintenance view" options={labels} value={view} select={changeView}/>
+    <SegmentedControl label="Maintenance view" options={labels} value={view} select={changeView}
+      renderLabel={label => unit === 'h' && label === 'Mileage' ? 'Hours' : label}/>
     <div className="maintenance-line maintenance-tools">
       <p className="maintenance-refresh-status home-note" role="status">{data.snapshot && (data.loading ? 'Refreshing reminders…' :
         `Updated ${new Date(data.snapshot.fetchedAt).toLocaleString(undefined,
@@ -191,13 +201,22 @@ export function Maintenance({ vehicle, data, add, closeAdd, active, enqueue, off
     </div>
     {message && <p role="status">{message}</p>}
     {actionError && <p role="alert">{actionError}</p>}
+    {active && !activeSheet && drafts.includes('reminder') && <div className="panel-card"><button className="secondary" onClick={event => {
+      event.currentTarget.focus({ preventScroll: true })
+      setSheet({ mode: 'add' })
+    }}>Resume reminder draft</button></div>}
+    {active && !activeSheet && rows.flatMap(row => (['edit', 'schedule', 'service'] as const)
+      .filter(mode => drafts.includes(`${mode === 'service' ? 'service' : `reminder-${mode}`}-${row.id}`))
+      .map(mode => <button key={`${mode}-${row.id}`} className="secondary" onClick={event => {
+        event.currentTarget.focus({ preventScroll: true })
+        setSheet({ mode, reminder: row })
+      }}>Resume {mode === 'service' ? 'service' : mode === 'schedule' ? 'reschedule' : 'reminder edit'} · {row.description}</button>))}
     {offlineActivity}
     {data.legacyCount > 0 && <section className="panel-card maintenance-work">
       <p>There are older maintenance changes saved on this browser without an account.</p>
-      <button className="secondary" disabled={working} onClick={() => {
-        if (window.confirm('Import older changes for review under your current sign-in? You can choose which changes to send.')) {
-          void action(data.importLegacy)
-        }
+      <button className="secondary" disabled={working} onClick={event => {
+        event.currentTarget.focus({ preventScroll: true })
+        setSheet({ mode: 'import' })
       }}>Import older changes</button>
     </section>}
     {data.work.length > 0 && <section className="panel-card maintenance-work" aria-label="Maintenance activity">
@@ -231,12 +250,12 @@ export function Maintenance({ vehicle, data, add, closeAdd, active, enqueue, off
       onClick={() => setOverdue(true)}>{overdue.length} overdue · Review</button>}
     {view === 'Calendar' && !overdueOnly && <Month month={month} today={today} rows={scheduled} selected={selected}
       select={setSelected} setMonth={next => { setMonth(next); setSelected('') }}/>}
-    <div className="maintenance-line" ref={content} tabIndex={-1}>
-      <h2>{heading}</h2>
+    <div className="maintenance-line">
+      <h2 ref={content} tabIndex={-1} aria-live={view === 'Calendar' ? 'polite' : undefined}>{heading}</h2>
       {overdueOnly ? <button className="secondary" onClick={() => setOverdue(false)}>Show all</button>
         : view === 'Calendar' && selected && <button className="secondary" onClick={() => setSelected('')}>Show month</button>}
     </div>
-    {data.snapshot && <p className="home-note">{view === 'Mileage' && !overdueOnly ? 'Based on your recorded odometer' :
+    {data.snapshot && <p className="home-note">{view === 'Mileage' && !overdueOnly ? (unit === 'h' ? 'Based on recorded operating hours' : 'Based on your recorded odometer') :
       `${visible.length} ${visible.length === 1 ? 'reminder' : 'reminders'}`}</p>}
     {data.snapshot && visible.length === 0 && <section className="panel-card maintenance-empty">
       <h3>{overdueOnly ? 'You’re all caught up' : 'Nothing scheduled'}</h3>
@@ -271,33 +290,34 @@ export function Maintenance({ vehicle, data, add, closeAdd, active, enqueue, off
           <span className="maintenance-urgency" data-urgency={row.urgency}>{urgencyLabels[row.urgency] ?? 'Reminder'}</span>
           <dl className="panel-card maintenance-values">
             {row.dueDate && <><dt>Due date</dt><dd>{dateFormat.format(new Date(row.dueDate))}</dd></>}
-            {row.dueOdometer !== null && <><dt>Odometer target</dt><dd>{dueText({ ...row, dueDate: null }, unit, true, today)}</dd></>}
+            {row.dueOdometer !== null && <><dt>{unit === 'h' ? 'Operating hours target' : 'Odometer target'}</dt><dd>{dueText({ ...row, dueDate: null }, unit, true, today)}</dd></>}
           </dl>
           {row.metric === 'Both' && <p className="home-note">Whichever comes first</p>}
           {row.notes && <div><h3>Notes</h3><p className="expense-notes">{row.notes}</p></div>}
           {row.tags && <ul className="maintenance-tags" aria-label="Tags">{row.tags.trim().split(/\s+/).filter(Boolean).map((tag, index) => <li key={index}>{tag}</li>)}</ul>}
           <button onClick={() => setSheet({ mode: 'service', reminder: row })}>Record service</button>
-          <button className="secondary" onClick={() => setSheet({ mode: 'schedule', reminder: row })}>Reschedule</button>
-          <button className="secondary" onClick={() => setSheet({ mode: 'edit', reminder: row })}>Edit</button>
+          <button className="secondary" onClick={() => setSheet({ mode: 'schedule', reminder: row })}>
+            {row.metric === 'Date' ? 'Change due date' : row.metric === 'Both' ? `Change due date or ${unit === 'h' ? 'hours' : 'mileage'}` : `Change due ${unit === 'h' ? 'hours' : 'mileage'}`}
+          </button>
+          <button className="secondary" onClick={() => setSheet({ mode: 'edit', reminder: row })}>Edit reminder</button>
           <button className="secondary maintenance-destructive" onClick={() => setSheet({ mode: 'remove', reminder: row })}>Remove reminder</button>
-          <a href="/api/manage-lubelogger" target="_blank" rel="noopener noreferrer">Manage in LubeLogger</a>
+          <a href={`/api/manage-lubelogger/vehicles/${vehicle.id}/reminder`} target="_blank" rel="noopener noreferrer">Manage in LubeLogger</a>
         </div>
       </MaintenanceSheet>
     })()}
     {active && (activeSheet?.mode === 'edit' || activeSheet?.mode === 'schedule') &&
       <ReminderEditor key={activeSheet.mode} unit={unit} data={data} mode={activeSheet.mode} close={close}
+        draftId={`reminder-${activeSheet.mode}-${activeSheet.reminder.id}`}
         initial={data.work.find(item => item.reminder.id === activeSheet.reminder.id && item.phase === 'queued')?.change?.target ?? activeSheet.reminder}
         saved={target => data.enqueue(activeSheet.reminder, target)}/>}
     {active && activeSheet?.mode === 'service' && <RecordService reminder={activeSheet.reminder} data={data} unit={unit} close={close}
-      saved={() => { setMessage('Service saved on this device'); playHaptic('success'); close() }}/>}
-    {active && activeSheet?.mode === 'remove' && <MaintenanceSheet title="Permanently remove reminder?" close={close}>
-      {finish => <div className="maintenance-sheet-body">
-        <p>{activeSheet.reminder.description} and its recurring schedule will be removed from LubeLogger. Service records are kept.</p>
-        {actionError && <p role="alert">{actionError}</p>}
-        <button className="discard-button" disabled={working} onClick={() =>
-          void action(() => data.enqueue(activeSheet.reminder, null), finish)}>Remove permanently</button>
-      </div>}
-    </MaintenanceSheet>}
+      saved={outcome => { setMessage(`Service saved on this device. ${outcome}`); playHaptic('success'); close() }}/>}
+    {active && activeSheet?.mode === 'remove' && <ConfirmAction title="Permanently remove reminder?" close={close}
+      action="Remove permanently" destructive run={() => data.enqueue(activeSheet.reminder, null)}
+      message={`${activeSheet.reminder.description} and its recurring schedule will be removed from LubeLogger. Service records are kept.`}/>}
+    {active && activeSheet?.mode === 'import' && <ConfirmAction title="Import older changes?" close={close}
+      action="Import for review" run={data.importLegacy}
+      message="Import only changes that belong to you. You can review each change before sending it to LubeLogger."/>}
     {active && activeSheet?.mode === 'review' && <Review work={activeSheet.work} data={data} close={close}/>}
   </div>
 }

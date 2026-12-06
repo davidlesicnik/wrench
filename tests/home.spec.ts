@@ -24,14 +24,14 @@ test('Home summarizes recorded activity and compares spending through the same d
   await expect(page.getByRole('dialog', { name: 'Tire rotation' })).toContainText('Front to rear')
   await page.getByRole('button', { name: 'Close' }).click()
   await page.getByRole('link', { name: /Spending/ }).click()
-  await expect(page.getByRole('heading', { level: 3 })).toHaveText([/November 2026\s+Total\s+€110\.00/])
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText([/November 2026\s+Total\s+€110\.00/])
   await page.getByRole('button', { name: /Tire rotation/ }).click()
   await expect(page.getByRole('dialog', { name: 'Tire rotation' })).toContainText('€25.00')
   await page.getByRole('button', { name: 'Close' }).click()
   await tabs.getByRole('link', { name: 'Home' }).click()
   await page.reload()
   await page.getByRole('link', { name: 'View all' }).click()
-  await expect(page.getByRole('heading', { level: 3 })).toHaveCount(3)
+  await expect(page.getByRole('heading', { level: 2 })).toHaveCount(3)
 })
 
 

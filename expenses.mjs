@@ -21,6 +21,12 @@ export function formFor(input, vehicleId) {
   if (type === 'Fuel') {
     if (!/^\d+(\.\d{1,3})?$/.test(fuelConsumed) || Number(fuelConsumed) <= 0) return
     form.set('fuelConsumed', fuelConsumed)
+    if (input.startingSoc !== undefined || input.endingSoc !== undefined) {
+      const { startingSoc, endingSoc } = input
+      if (!/^\d{1,3}$/.test(startingSoc) || !/^\d{1,3}$/.test(endingSoc) || Number(endingSoc) > 100 || Number(startingSoc) >= Number(endingSoc)) return
+      form.set('startingSoc', startingSoc)
+      form.set('endingSoc', endingSoc)
+    }
     for (const flag of ['isFillToFull', 'missedFuelUp']) form.set(flag, String(input[flag] === true))
   } else {
     if (typeof description !== 'string' || !description.trim()) return

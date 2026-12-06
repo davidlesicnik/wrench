@@ -1,7 +1,7 @@
 import { LoadingRows } from './LoadingRows'
 import { SegmentedControl } from './SegmentedControl'
 import { useId, useMemo, useState, type ReactNode } from 'react'
-import { formatExpenseAmount as money, todayDate, types, type useExpenseHistory } from './expenseHistory'
+import { expenseCurrency, formatExpenseAmount as money, todayDate, types, type useExpenseHistory } from './expenseHistory'
 import { calculateStatistics, periods, type Period } from './statisticsCalculator'
 import { StatisticsChart } from './StatisticsChart'
 import { playHaptic } from './haptics'
@@ -13,7 +13,7 @@ const sections = ['Spending', 'Fuel', 'Mileage'] as const
 const decimal = new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const number = new Intl.NumberFormat()
 const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 0 })
-const axisMoney = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
+const axisMoney = new Intl.NumberFormat(undefined, { style: 'currency', currency: expenseCurrency, maximumFractionDigits: 0 })
 const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
 const fullDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 const month = new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -31,6 +31,23 @@ function Insight({ title, value, note, children }: {
     <p className="stats-note">{note}</p>
     {children}
   </section>
+}
+
+function ChartData({ title, columns, rows, row }: {
+  title: string, columns: string[], rows: number, row: (index: number) => string[]
+}) {
+  const [expanded, setExpanded] = useState(false)
+  return <details className="stats-data" onToggle={event => setExpanded(event.currentTarget.open)}>
+    <summary>View data</summary>
+    {expanded && <table>
+      <caption className="visually-hidden">{title}</caption>
+      <thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
+      <tbody>{Array.from({ length: rows }, (_, index) => {
+        const [date, ...values] = row(index)
+        return <tr key={index}><th scope="row">{date}</th>{values.map((value, cell) => <td key={cell}>{value}</td>)}</tr>
+      })}</tbody>
+    </table>}
+  </details>
 }
 
 function MonthlyTrend({ months, missing, fuelLabel }: {
@@ -54,7 +71,7 @@ function MonthlyTrend({ months, missing, fuelLabel }: {
 
   return <section className="panel-card" aria-label="Cost trends">
     <h2>Cost trends</h2>
-    <StatisticsChart title="Monthly spending chart" labels={labels} series={series} selected={index}
+    <StatisticsChart title="Monthly spending chart" labels={labels} series={series} selected={index} axis="Monthly cost in euros"
       onSelect={i => setSelection(months[i].date)} formatAxis={value => axisMoney.format(value / 100)} zeroBased
       describe={i => `${labels[i]}, ${fuelLabel} ${fuelAt(i)}, ${otherLabel} ${otherAt(i)}`}/>
     <div className="stats-month">
@@ -70,6 +87,8 @@ function MonthlyTrend({ months, missing, fuelLabel }: {
       <div><dt className="stats-legend stats-fuel">{fuelLabel}</dt><dd>{fuelAt(index)}</dd></div>
       <div><dt className="stats-legend stats-other">{otherLabel}</dt><dd>{otherAt(index)}</dd></div>
     </dl>
+    <ChartData title="Monthly spending" columns={['Month', fuelLabel, otherLabel]} rows={months.length}
+      row={i => [labels[i], fuelAt(i), otherAt(i)]}/>
   </section>
 }
 
@@ -108,6 +127,7 @@ function ReadingTrend({ title, points, unit, format, summary }: {
     <StatisticsChart title={`${title} chart`} labels={points.map(point => shortDate.format(new Date(point.date)))}
       series={[{ kind: summary ? 'fuel' : 'other', values: points.map(point => point.value) }]}
       selected={selected} onSelect={setSelection} formatAxis={value => format.format(value)}
+      axis={`${title} in ${unit}`} dates={points.map(point => Date.parse(point.date))}
       describe={i => `${fullDate.format(new Date(points[i].date))}, ${exact(points[i].value)}`}/>
     <p className="stats-chart-reading" aria-live="polite">{current
       ? <><time dateTime={current.date}>{fullDate.format(new Date(current.date))}</time> <strong>{exact(current.value)}</strong></>
@@ -116,6 +136,8 @@ function ReadingTrend({ title, points, unit, format, summary }: {
       {summary.map(({ label, value }) => <div key={label}><dt>{label}</dt>
         <dd>{format.format(value)} <small>{unit}</small></dd></div>)}
     </dl>}
+    <ChartData title={title} columns={['Date', `Reading (${unit})`]} rows={points.length}
+      row={i => [fullDate.format(new Date(points[i].date)), format.format(points[i].value)]}/>
   </section>
 }
 
@@ -193,7 +215,8 @@ export function Statistics({ vehicle, expenses }: { vehicle: Vehicle, expenses: 
           <p className="stats-note">Compared with {fullDate.formatRange(new Date(stats.comparison.previousStart), new Date(stats.comparison.previousEnd))}</p>
         </>}
       </Insight>
-      <SegmentedControl label="Statistics section" options={sections} value={section} select={setSection}/>
+      <SegmentedControl label="Statistics section" options={sections} value={section} select={setSection} renderLabel={option =>
+        option === 'Fuel' && vehicle.isElectric ? 'Charging' : option === 'Mileage' && vehicle.useHours ? 'Hours' : option}/>
       {stats.count === 0 && <p className="stats-note">{missing.length ? 'No expenses in the available categories.' : 'No expenses in this period.'}</p>}
       {section === 'Spending' && <Spending key={period} stats={stats} vehicle={vehicle} missing={missing}/>}
       {section === 'Fuel' && <Fuel key={period} stats={stats} vehicle={vehicle} missing={missing.includes('Fuel')}/>}

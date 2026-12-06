@@ -67,8 +67,8 @@ test('directs EV charge edits to LubeLogger and rejects writes from older client
 
   await page.goto('/vehicles/3/expenses')
   await page.getByRole('button', { name: /Second charge/ }).click()
-  const detail = page.getByRole('dialog', { name: 'Fuel' })
-  await expect(detail.getByRole('link', { name: 'Edit in LubeLogger' })).toHaveAttribute('href', '/api/manage-lubelogger')
+  const detail = page.getByRole('dialog', { name: 'Charging' })
+  await expect(detail.getByRole('link', { name: 'Edit in LubeLogger' })).toHaveAttribute('href', '/api/manage-lubelogger/vehicles/3/gas')
   await expect(detail.getByRole('button', { name: 'Edit expense' })).toHaveCount(0)
 
   const rejected = await request.put(`${path}/${charge.id}`, {

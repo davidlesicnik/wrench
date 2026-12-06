@@ -56,7 +56,7 @@
 .maintenance-urgency[data-urgency="3"], .maintenance-overdue { background: light-dark(#fce9e7, #452122); }
 .maintenance-destructive, .maintenance-overdue, .maintenance-urgency[data-urgency="3"] { color: light-dark(#a02620, #ffa49c); }
 .maintenance-calendar { padding: .5rem; }
-.maintenance-calendar h3 { font-size: 1rem; }
+.maintenance-calendar h2 { font-size: 1rem; text-align: center; }
 .maintenance-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; }
 .maintenance-weekday { color: var(--muted); font-size: .75rem; padding-block: .5rem; }
 .maintenance-day { position: relative; min-height: 44px; padding: 0; background: transparent; color: var(--ink); }
@@ -72,8 +72,19 @@
   border-radius: 50%;
   background: var(--action);
 }
-.maintenance-dot[data-overdue=true] { background: light-dark(#a02620, #ffa49c); }
+.maintenance-dot[data-overdue=true] { background: light-dark(#a02620, #ffa49c); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .maintenance-day[aria-pressed=true] .maintenance-dot { background: currentColor; }
+.calendar-key { display: flex; flex-wrap: wrap; gap: .75rem; padding: .5rem; }
+.calendar-date-picker { display: none; }
+@media (max-width: 24rem) {
+  .maintenance-calendar { margin-inline: calc(2px - var(--panel-gutter)); padding-inline: 4px; }
+}
+@container (max-width: 14rem) {
+  .maintenance-days, .calendar-key { display: none; }
+  .calendar-date-picker { display: grid; gap: .5rem; padding: .5rem; }
+  .maintenance-calendar header { flex-wrap: nowrap; }
+  .maintenance-calendar header button { min-width: 44px; padding-inline: 0; }
+}
 .maintenance-actions, .maintenance-tags { display: flex; flex-wrap: wrap; gap: .375rem; }
 .maintenance-work > article + article { border-top: 1px solid var(--line); margin-top: .75rem; padding-top: .75rem; }
 .maintenance-work p, .maintenance-empty h3 { margin-block: .25rem .5rem; }

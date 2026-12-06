@@ -197,6 +197,44 @@ test('keeps an ambiguous expense upload for review without sending it again', as
   expect(rows.filter((row: { description?: string }) => row.description === name)).toHaveLength(1)
 })
 
+test('protects the only copy of a rejected expense and retries the corrected fields', async ({ page, browserName }) => {
+  await page.addInitScript(() => {
+    const send = window.fetch.bind(window)
+    window.fetch = async (input, init) => {
+      if (input === '/api/vehicles/7/expenses' && init?.method === 'POST' && JSON.parse(String(init.body)).cost === '13') {
+        return new Response(null, { status: 422 })
+      }
+      return send(input, init)
+    }
+  })
+  const name = `Corrected registration ${browserName}`
+  await page.goto('/')
+  await expect(page.getByText('Ready for offline use')).toBeVisible()
+  await page.getByRole('link', { name: /Home Fixture/ }).click()
+  await page.getByRole('button', { name: 'Add expense', exact: true }).click()
+  const add = page.getByRole('dialog', { name: 'Add expense' })
+  await add.getByLabel('Expense type').selectOption('Tax')
+  await add.getByLabel('Description').fill(name)
+  await add.getByLabel('Total cost').fill('13')
+  await add.getByRole('button', { name: 'Save on this device' }).click()
+  await page.getByRole('link', { name: 'Review expense uploads' }).click()
+  const queue = page.getByRole('region', { name: 'Offline activity' })
+  await expect(queue.getByText('Rejected by LubeLogger')).toBeVisible()
+  await queue.getByRole('button', { name: 'Remove from queue' }).click()
+  const confirm = page.getByRole('dialog', { name: 'Remove queued entry?' })
+  await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  await expect(queue.getByText(name)).toBeVisible()
+  await queue.getByRole('button', { name: 'Edit and retry' }).click()
+  const edit = page.getByRole('dialog', { name: 'Edit queued expense' })
+  await expect(edit.getByLabel('Description')).toHaveValue(name)
+  await expect(edit.getByLabel('Total cost')).toHaveValue('13')
+  await edit.getByLabel('Total cost').fill('14')
+  await edit.getByRole('button', { name: 'Save and retry' }).click()
+  await expect(queue).toHaveCount(0)
+  await expect(page.getByRole('button', { name: new RegExp(name) })).toContainText('14.00')
+})
+
 test('cold starts Firefox with its persisted profile and no reachable Wrench server', async ({ browserName, baseURL }, testInfo) => {
   test.skip(browserName !== 'firefox', 'Exercises a full Firefox restart.')
   let upstreamAvailable = true
@@ -300,8 +338,8 @@ test('reviews older maintenance work before sending it under the current account
   expect(await (await request.get('/api/vehicles/3/maintenance-service')).json()).toEqual(
     expect.not.arrayContaining([expect.objectContaining({ description: name })])
   )
-  page.once('dialog', dialog => dialog.accept())
   await importButton.click()
+  await page.getByRole('dialog', { name: 'Import older changes?' }).getByRole('button', { name: 'Import for review' }).click()
   const activity = page.getByRole('region', { name: 'Maintenance activity' })
   await expect(activity.getByText(name)).toBeVisible()
   await expect(activity.getByRole('button', { name: 'Review service upload' })).toBeVisible()

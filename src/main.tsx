@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { fetchVehicles, odometerUnit, type Garage as GarageData, type Vehicle } from './vehicles'
+import { fetchVehicles, GarageAccessError, odometerUnit, type Garage as GarageData, type Vehicle } from './vehicles'
 import { BrowserRouter, Link, useLocation, useNavigate } from 'react-router-dom'
 import { Expenses } from './Expenses'
 import { Maintenance } from './Maintenance'
@@ -20,11 +20,14 @@ import { useOfflineAccess } from './offlineAccess'
 import { queuedExpenses, useOfflineEntries, type OfflineEntries } from './offlineEntries'
 import { OfflineActivity } from './OfflineActivity'
 import { useSheetHistory } from './usePanelSheet'
+import { DraftOwner, useDraftKeys } from './editorDraft'
+import { ConfirmAction } from './MaintenanceForms'
 import './theme.css'
 import './style.css'
 import './maintenance.css'
 
 const vehicleRoute = /^\/vehicles\/([1-9]\d*)\/(home|expenses|stats|maintenance)$/
+const screenTitles = { home: 'Home', expenses: 'Expenses', stats: 'Statistics', maintenance: 'Maintenance' } as const
 
 function Brand() {
   return <div className="masthead"><Link to="/" aria-label="Wrench garage">
@@ -36,7 +39,7 @@ function Brand() {
 const navigationIcons = {
   Home: 'home',
   Expenses: 'receipt',
-  Stats: 'stats',
+  Statistics: 'stats',
   Maintenance: 'tool'
 } as const
 
@@ -52,14 +55,24 @@ function BottomNavigation({ vehicleId, active, expensesSearch }: { vehicleId: nu
   const tabs = [
     { route: 'home', label: 'Home', href: vehiclePath + '/home' },
     { route: 'expenses', label: 'Expenses', href: vehiclePath + '/expenses' + expensesSearch },
-    { route: 'stats', label: 'Stats', href: vehiclePath + '/stats' },
+    { route: 'stats', label: 'Statistics', href: vehiclePath + '/stats' },
     { route: 'maintenance', label: 'Maintenance', href: vehiclePath + '/maintenance' }
   ] as const
   const selected = tabs.findIndex(tab => tab.route === active)
   const navigate = useNavigate()
   const drag = useRef<{ id: number; startX: number; tabWidth: number; detent: number; lastFeedback: number } | null>(null)
+  const bar = useRef<HTMLElement>(null)
   const [pressing, setPressing] = useState(false)
   const [dragOffset, setDragOffset] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const element = bar.current!
+    const root = document.documentElement
+    const measure = () => root.style.setProperty('--bottom-nav-space', `${Math.ceil(element.getBoundingClientRect().height + Number.parseFloat(getComputedStyle(element).bottom) + 16)}px`)
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    measure()
+    return () => { observer.disconnect(); root.style.removeProperty('--bottom-nav-space') }
+  }, [])
 
   function offsetAt(clientX: number, gesture: NonNullable<typeof drag.current>) {
     const offset = selected * 100 + (clientX - gesture.startX) / gesture.tabWidth * 100
@@ -72,14 +85,14 @@ function BottomNavigation({ vehicleId, active, expensesSearch }: { vehicleId: nu
     setPressing(false)
   }
 
-  return <nav className="bottom-nav" aria-label="Main navigation">
+  return <nav className="bottom-nav" aria-label="Main navigation" ref={bar}>
     <div className="bottom-nav-items" data-pressing={pressing}
       onPointerDown={event => {
         if (!event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return
         const tab = event.target.closest('a')
         if (!tab) return
         setPressing(true)
-        if (tab.getAttribute('aria-current') === 'page') {
+        if (tab.getAttribute('aria-current') === 'page' && getComputedStyle(event.currentTarget).gridTemplateColumns.split(' ').length === tabs.length) {
           drag.current = {
             id: event.pointerId, startX: event.clientX, tabWidth: tab.getBoundingClientRect().width,
             detent: selected, lastFeedback: selected
@@ -143,22 +156,32 @@ function Card({ vehicle: v }: { vehicle: Vehicle }) {
     <span className="chevron"><Icon name="chevron"/></span></Link></li>
 }
 
-function Garage({ vehicles, showSold, selectSold, animateEntrance, offlineStatus }: {
+function Garage({ vehicles, showSold, selectSold, animateEntrance, offlineStatus, textSize, setTextSize }: {
   offlineStatus: ReactNode
   vehicles: Vehicle[], showSold: boolean, selectSold: (value: boolean) => void, animateEntrance: boolean
+  textSize: number, setTextSize: (size: number) => void
 }) {
   const sold = vehicles.filter(v => v.soldDate?.trim())
   const owned = vehicles.filter(v => !v.soldDate?.trim())
-  return <main className="garage" data-entering={animateEntrance}><header><h1>My vehicles</h1></header>
-    {vehicles.length === 0 ? <p>Add a vehicle in LubeLogger to get started</p> : <>
+  return <main className="garage" data-entering={animateEntrance}><header><h1 tabIndex={-1}>My vehicles</h1></header>
+    {vehicles.length === 0 ? <div className="panel-card"><p>Add a vehicle in LubeLogger to get started.</p>
+      <a className="action-link" href="/api/manage-lubelogger" target="_blank" rel="noopener noreferrer">Open LubeLogger</a></div> : <>
       {sold.length > 0 && <SegmentedControl label="Vehicles" options={['Owned', 'Sold'] as const}
         value={showSold ? 'Sold' : 'Owned'} select={option => selectSold(option === 'Sold')}
         renderLabel={option => <>{option} <small>{option === 'Owned' ? owned.length : sold.length}</small></>}/>}
       {!sold.length && <h2 className="section-title">Your garage <small>{owned.length} {owned.length === 1 ? 'vehicle' : 'vehicles'}</small></h2>}
       <ul className="garage-list" key={showSold ? 'sold' : 'owned'}>{(showSold && sold.length ? sold : owned).map(v => <Card key={v.id} vehicle={v}/>)}</ul>
-      {!showSold && !owned.length && <p>No owned vehicles.</p>}
+      {!showSold && !owned.length && <div className="panel-card"><p>No owned vehicles.</p>
+        <button className="secondary" onClick={() => selectSold(true)}>Show sold vehicles</button></div>}
     </>}
     {offlineStatus}
+    <details className="garage-display">
+      <summary>Display and Home Screen</summary>
+      <label className="action-row">Text size <select value={textSize} onChange={event => setTextSize(Number(event.target.value))}>
+        {[100, 125, 150, 175, 200].map(size => <option key={size} value={size}>{size}%</option>)}
+      </select></label>
+      <p className="home-note">On iPhone, open Wrench in Safari and choose Share, then Add to Home Screen. Turn on Open as Web App when offered.</p>
+    </details>
   </main>
 }
 
@@ -175,14 +198,14 @@ function usePageScroll(positions: Map<string, number>, route: string | null, rea
 }
 
 function OfflineNotice({ garage }: { garage: GarageData }) {
-  if (!garage.offline) return null
-  return <p className="home-note offline-notice" role="status">Offline · Showing saved data
+  if (!garage.offline && !garage.stale) return null
+  return <p className="home-note offline-notice" role="status">{garage.offline ? 'Offline · Showing saved data' : 'LubeLogger unavailable · Showing saved vehicles'}
     {' '}<time dateTime={new Date(garage.savedAt).toISOString()}>· {new Date(garage.savedAt).toLocaleString()}</time></p>
 }
 
-function VehicleData({ garage, vehicle, active, search, scrollPositions, animateEntrance, offlineEnabled }: {
+function VehicleData({ garage, vehicle, active, search, scrollPositions, animateEntrance, offlineEnabled, connection }: {
   garage: GarageData, vehicle: Vehicle, active?: string, search: string, scrollPositions: Map<string, number>,
-  animateEntrance: boolean, offlineEnabled: boolean
+  animateEntrance: boolean, offlineEnabled: boolean, connection: ReactNode
 }) {
   const history = useExpenseHistory(vehicle.id, garage)
   const maintenance = useMaintenance(garage, vehicle.id, history.refresh)
@@ -202,15 +225,15 @@ function VehicleData({ garage, vehicle, active, search, scrollPositions, animate
     else void maintenance.refresh()
   })
   if (!active) return null
-  return <VehicleScreens garage={garage} vehicle={vehicle} active={active} search={search}
+  return <DraftOwner.Provider value={garage}><VehicleScreens garage={garage} vehicle={vehicle} active={active} search={search}
     scrollPositions={scrollPositions} animateEntrance={animateEntrance} history={history} maintenance={maintenance}
-    entries={entries} offlineEnabled={offlineEnabled}/>
+    entries={entries} offlineEnabled={offlineEnabled} connection={connection}/></DraftOwner.Provider>
 }
 
-function VehicleScreens({ garage, vehicle, active, search, scrollPositions, animateEntrance, history, maintenance, entries, offlineEnabled }: {
+function VehicleScreens({ garage, vehicle, active, search, scrollPositions, animateEntrance, history, maintenance, entries, offlineEnabled, connection }: {
   garage: GarageData, vehicle: Vehicle, active: string, search: string, scrollPositions: Map<string, number>,
   animateEntrance: boolean, history: ReturnType<typeof useExpenseHistory>, maintenance: ReturnType<typeof useMaintenance>,
-  entries: OfflineEntries, offlineEnabled: boolean
+  entries: OfflineEntries, offlineEnabled: boolean, connection: ReactNode
 }) {
   const { pathname, key } = useLocation()
   const [expenseEdit, setExpenseEdit] = useState<{
@@ -219,9 +242,11 @@ function VehicleScreens({ garage, vehicle, active, search, scrollPositions, anim
   const activeExpenseEdit = useRef(expenseEdit)
   const expenseFocusFrame = useRef(0)
   const [expenseUpdated, setExpenseUpdated] = useState(false)
+  const [deletingService, setDeletingService] = useState<ReturnType<typeof useMaintenance>['work'][number] | null>(null)
   useLayoutEffect(() => {
     setExpenseEdit(null)
     setExpenseUpdated(false)
+    setDeletingService(null)
     return () => {
       activeExpenseEdit.current = null
       cancelAnimationFrame(expenseFocusFrame.current)
@@ -229,7 +254,7 @@ function VehicleScreens({ garage, vehicle, active, search, scrollPositions, anim
   }, [key])
 
   function startExpenseEdit(row: LoadedExpense, trigger: HTMLButtonElement) {
-    const fallback = trigger.closest('.vehicle-tab')?.querySelector<HTMLElement>('[data-expense-return-focus]') ?? null
+    const fallback = trigger.closest('.vehicle-tab')?.querySelector<HTMLElement>('[data-expense-return-focus]') ?? document.querySelector<HTMLElement>('main h1')
     const draft = { row, trigger, fallback }
     activeExpenseEdit.current = draft
     setExpenseEdit(draft)
@@ -256,6 +281,10 @@ function VehicleScreens({ garage, vehicle, active, search, scrollPositions, anim
   const localServices = maintenance.work.filter(item => item.service && (item.phase !== 'done' || !hasCurrentServices))
   const pending = queuedExpenses(entries.entries)
   const detailRows = [...(history.history?.rows ?? []), ...queuedExpenses(entries.entries, true)]
+  const draftKeys = useDraftKeys()
+  const expenseDrafts = garage.offline ? [] : detailRows.filter(row => row.version && !(row.type === 'Fuel' && vehicle.isElectric !== false) && draftKeys.includes(`expense-${row.type}-${row.id}`))
+  const needsExpenseReview = entries.entries.some(entry => entry.kind === 'expenses' && ['rejected', 'review'].includes(entry.phase))
+  const needsReminderReview = entries.entries.some(entry => entry.kind === 'reminders' && ['rejected', 'review'].includes(entry.phase))
   const shownHistory = !localServices.length && !pending.length ? history : { ...history, history: {
     missing: history.error ? types : history.history?.missing ?? [],
     rows: [...pending, ...localServices.filter(item => !history.history?.rows.some(row => row.type === 'Service' && Number(row.id) === item.serviceId))
@@ -288,51 +317,60 @@ function VehicleScreens({ garage, vehicle, active, search, scrollPositions, anim
     active === 'maintenance' ? Boolean(maintenance.snapshot || maintenance.error) : history.history !== null || history.error)
 
   return <>
-    <VehiclePanel title={active === 'maintenance' ? 'Maintenance' : active === 'stats' ? 'Statistics' :
-      active === 'home' ? vehicle.make + ' ' + vehicle.model : 'Expenses'} vehicle={vehicle}
+    <VehiclePanel title={active === 'home' ? vehicle.make + ' ' + vehicle.model : screenTitles[active as keyof typeof screenTitles]} vehicle={vehicle} owner={garage}
       animateEntrance={animateEntrance}
-      headerContent={active === 'home' ? <HomeVehicleHeader vehicle={vehicle} mileage={overview?.mileage ?? null} loading={!history.history && history.loading}/> : undefined}
+      headerContent={active === 'home' ? <HomeVehicleHeader vehicle={vehicle} mileage={overview?.mileage ?? null} loading={!history.history && history.loading} unavailable={history.error || Boolean(history.history?.missing.length)}/> : undefined}
       addReminder={active === 'maintenance' ? () => setAddingReminder(key) : undefined}
       refreshExpenses={history.refresh}
       enqueueExpense={offlineEnabled ? body => entries.enqueue({ kind: 'expenses', body }) : undefined}>
-      <OfflineNotice garage={garage}/>
-      {expenseUpdated && <p className="panel-save-status" role="status">Expense updated.</p>}
-      {showHome && <div className="vehicle-tab" hidden={active !== 'home'}>
-        <Home vehicle={vehicle} expenses={history} reminders={maintenance} overview={overview} today={today}
-          pending={pending} detailRows={detailRows} editExpense={editExpense}/>
-      </div>}
-      {(visitedExpenses || active === 'expenses') && <div className="vehicle-tab" hidden={active !== 'expenses'}>
-        {localServices.some(canDeleteLocalService) && <div className="panel-card maintenance-actions">
-          {localServices.filter(canDeleteLocalService).map(item =>
-            <button key={item.id} className="secondary" onClick={() => {
-              if (window.confirm('Delete this unsent service and its pending reminder change?')) {
-                void maintenance.cancel(item, true).catch(() => window.alert('Could not delete the local service.'))
-              }
-            }}>Delete unsent service · {item.service!.description}</button>)}
+      {openExpense => <>
+        {connection}
+        <OfflineNotice garage={garage}/>
+        {(needsExpenseReview && active !== 'expenses' || needsReminderReview && active !== 'maintenance') && <div className="panel-card recovery-banner">
+          <p role="status">Some saved entries need review.</p>
+          {needsExpenseReview && active !== 'expenses' && <Link className="action-link" to={`/vehicles/${vehicle.id}/expenses`}>Review expense uploads</Link>}
+          {needsReminderReview && active !== 'maintenance' && <Link className="action-link" to={`/vehicles/${vehicle.id}/maintenance`}>Review reminder uploads</Link>}
         </div>}
-        {entries.entries.some(entry => entry.kind === 'expenses' && ['review', 'rejected'].includes(entry.phase))
-          ? <OfflineActivity data={entries} kind="expenses"/>
-          : pending.length > 0 && <details className="panel-card expense-sync">
-            <summary>Expense sync</summary><OfflineActivity data={entries} kind="expenses"/>
-          </details>}
-        <Expenses vehicle={vehicle} expenses={shownHistory} detailRows={detailRows} editExpense={editExpense}
-          search={active === 'expenses' ? search : expensesSearch}/>
-      </div>}
-      {(visitedMaintenance || active === 'maintenance') && <div className="vehicle-tab" hidden={active !== 'maintenance'}>
-        <Maintenance vehicle={vehicle} data={maintenance} active={active === 'maintenance'} add={addingReminder === key}
-          closeAdd={() => setAddingReminder(null)} enqueue={offlineEnabled ? entries.enqueue : undefined}
-          offlineActivity={<OfflineActivity data={entries} kind="reminders"/>}/>
-      </div>}
-      {(visitedStats || active === 'stats') && <div className="vehicle-tab" hidden={active !== 'stats'}>
-        <Statistics vehicle={vehicle} expenses={history}/>
-      </div>}
-      {expenseEdit && <ExpenseForm unit={odometerUnit(vehicle)}
-        edit={{ row: expenseEdit.row, submit: async changes => {
-          await history.update(expenseEdit.row, changes)
-          expenseEdit.dateChanged = Object.hasOwn(changes, 'date')
-          if (Object.hasOwn(changes, 'odometer')) void maintenance.refresh()
-        } }}
-        close={() => finishExpenseEdit(expenseEdit, false)} saved={() => finishExpenseEdit(expenseEdit, true)}/>}
+        {!expenseEdit && expenseDrafts.length > 0 && <div className="panel-card recovery-banner">
+          {expenseDrafts.map(row => <button key={`${row.type}-${row.id}`} className="secondary" onClick={event => startExpenseEdit(row, event.currentTarget)}>
+            Resume edit · {row.description || row.notes || row.type}</button>)}
+        </div>}
+        {expenseUpdated && <p className="panel-save-status" role="status">Expense updated.</p>}
+        {showHome && <div className="vehicle-tab" hidden={active !== 'home'}>
+          <Home vehicle={vehicle} expenses={history} reminders={maintenance} overview={overview} today={today}
+            pending={pending} detailRows={detailRows} editExpense={editExpense} addExpense={openExpense}/>
+        </div>}
+        {(visitedExpenses || active === 'expenses') && <div className="vehicle-tab" hidden={active !== 'expenses'}>
+          {localServices.some(canDeleteLocalService) && <div className="panel-card maintenance-actions">
+            {localServices.filter(canDeleteLocalService).map(item =>
+              <button key={item.id} className="secondary" onClick={event => {
+                event.currentTarget.focus({ preventScroll: true })
+                setDeletingService(item)
+              }}>Delete unsent service · {item.service!.description}</button>)}
+          </div>}
+          <OfflineActivity data={entries} kind="expenses" vehicle={vehicle} maintenance={maintenance}/>
+          <Expenses vehicle={vehicle} expenses={shownHistory} detailRows={detailRows} editExpense={editExpense}
+            search={active === 'expenses' ? search : expensesSearch} addExpense={openExpense}/>
+        </div>}
+        {(visitedMaintenance || active === 'maintenance') && <div className="vehicle-tab" hidden={active !== 'maintenance'}>
+          <Maintenance vehicle={vehicle} data={maintenance} active={active === 'maintenance'} add={addingReminder === key}
+            closeAdd={() => setAddingReminder(null)} enqueue={offlineEnabled ? entries.enqueue : undefined}
+            offlineActivity={<OfflineActivity data={entries} kind="reminders" vehicle={vehicle} maintenance={maintenance}/>}/>
+        </div>}
+        {(visitedStats || active === 'stats') && <div className="vehicle-tab" hidden={active !== 'stats'}>
+          <Statistics vehicle={vehicle} expenses={history}/>
+        </div>}
+        {deletingService && <ConfirmAction title="Delete unsent service?" action="Delete unsent service" destructive
+          message="The service and its pending reminder change will be removed from this device."
+          close={() => setDeletingService(null)} run={() => maintenance.cancel(deletingService, true)}/>}
+        {expenseEdit && <ExpenseForm unit={odometerUnit(vehicle)} electric={vehicle.isElectric}
+          edit={{ row: expenseEdit.row, latest: history.loading || history.error ? undefined : history.history?.rows.find(row => row.type === expenseEdit.row.type && row.id === expenseEdit.row.id), refresh: history.refresh, submit: async (changes, reviewed) => {
+            await history.update(reviewed ?? expenseEdit.row, changes)
+            expenseEdit.dateChanged = Object.hasOwn(changes, 'date')
+            if (Object.hasOwn(changes, 'odometer')) void maintenance.refresh()
+          } }}
+          close={() => finishExpenseEdit(expenseEdit, false)} saved={() => finishExpenseEdit(expenseEdit, true)}/>}
+      </>}
     </VehiclePanel>
     <BottomNavigation vehicleId={vehicle.id} active={active} expensesSearch={expensesSearch}/>
   </>
@@ -350,7 +388,18 @@ function App() {
   const vehicles = garage?.vehicles
   const [showSold, selectSold] = useState(false)
   const scrollPositions = useRef(new Map<string, number>())
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Error | null>(null)
+  const [textSize, setTextSize] = useState(() => {
+    try {
+      const size = Number(localStorage.getItem('wrench-text-size'))
+      return [100, 125, 150, 175, 200].includes(size) ? size : 100
+    } catch { return 100 }
+  })
+  useLayoutEffect(() => {
+    document.documentElement.style.fontSize = textSize === 100 ? '' : `${textSize}%`
+    try { localStorage.setItem('wrench-text-size', String(textSize)) }
+    catch { /* The preference still applies for this visit. */ }
+  }, [textSize])
   const [attempt, setAttempt] = useState(0)
   const retry = useCallback(() => setAttempt(value => value + 1), [])
   const offline = useOfflineAccess(garage, retry)
@@ -362,15 +411,17 @@ function App() {
     let reconnect: number | undefined
     fetchVehicles(controller.signal).then(rows => {
       if (controller.signal.aborted) return
+      setError(null)
       setGarage(rows)
       if (rows.offline && !document.hidden) reconnect = window.setTimeout(retry, 3000)
     }).catch(cause => {
       if (!controller.signal.aborted) {
-        setGarage(null)
-        setError(cause instanceof Error ? cause.message : 'Could not load the garage.')
+        if (cause instanceof GarageAccessError) setGarage(null)
+        setError(cause instanceof Error ? cause : new Error('Could not load the garage.'))
       }
     })
     window.addEventListener('online', retry)
+    window.addEventListener('wrench-check-access', retry)
     const disconnected = () => { if (canLoadOffline.current) retry() }
     window.addEventListener('offline', disconnected)
     const onVisible = () => { if (!document.hidden && (navigator.onLine || canLoadOffline.current)) retry() }
@@ -379,6 +430,7 @@ function App() {
       controller.abort()
       clearTimeout(reconnect)
       window.removeEventListener('online', retry)
+      window.removeEventListener('wrench-check-access', retry)
       window.removeEventListener('offline', disconnected)
       document.removeEventListener('visibilitychange', onVisible)
     }
@@ -390,23 +442,44 @@ function App() {
   }, [])
   const vehicle = vehicles && match ? vehicles.find(v => v.id === Number(match[1])) : null
   usePageScroll(scrollPositions.current, vehicle ? null : match ? location.pathname : '/', Boolean(vehicles))
+  const lastPath = useRef(location.pathname)
+  useLayoutEffect(() => {
+    const name = vehicle && `${vehicle.make} ${vehicle.model}`
+    document.title = name ? `${screenTitles[match![2] as keyof typeof screenTitles]} · ${name} · Wrench`
+      : `${error instanceof GarageAccessError ? error.access === 'signIn' ? 'Sign in again' : 'Access denied' : match && garage ? 'Vehicle unavailable' : 'My vehicles'} · Wrench`
+    const moved = lastPath.current !== location.pathname
+    lastPath.current = location.pathname
+    if (!moved && !(error instanceof GarageAccessError)) return
+    const frame = requestAnimationFrame(() => {
+      if (!document.querySelector('dialog[open]')) document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [error, garage, location.pathname, vehicle])
+  const access = error instanceof GarageAccessError ? error.access : null
+  const retryGarage = () => { setError(null); retry() }
+  const connection = error && <div className="panel-card recovery-banner">
+    <p role="status">{error.message} Showing the last loaded garage.</p>
+    <div><button className="secondary" onClick={retryGarage}>Retry connection</button></div>
+  </div>
 
   if (garage) {
     const managedVehicles = offlineEnabled ? garage.vehicles : vehicle ? [vehicle] : []
     return <>
       {!match && <><Brand/><Garage vehicles={garage.vehicles} showSold={showSold} selectSold={selectSold}
-        animateEntrance={animateEntrance} offlineStatus={offline.supported && garage.account &&
-          (garage.offline ? <OfflineNotice garage={garage}/> :
-            <p className="home-note" role="status">{offlineEnabled ? 'Ready for offline use' : 'Saving vehicle data for offline use…'}</p>)}/></>}
-      {match && !vehicle && <main><h1>Vehicle unavailable</h1><Link to="/">Back to garage</Link></main>}
+        animateEntrance={animateEntrance} textSize={textSize} setTextSize={setTextSize} offlineStatus={<>{connection}{offline.supported && garage.account &&
+          (garage.offline || garage.stale ? <OfflineNotice garage={garage}/> :
+            <p className="home-note" role="status">{offlineEnabled ? 'Ready for offline use' : offline.failed ? 'Could not finish saving for offline use. Wrench will retry while online.' : 'Saving vehicle data for offline use…'}</p>)}</>}/></>}
+      {match && !vehicle && <main><h1 tabIndex={-1}>Vehicle unavailable</h1><Link className="action-link" to="/">Back to garage</Link></main>}
       {managedVehicles.map(row => <VehicleData key={garage.account + ':' + garage.scope + ':' + row.id} garage={garage}
         vehicle={row} offlineEnabled={offlineEnabled} active={row.id === vehicle?.id ? match?.[2] : undefined}
-        search={location.search} scrollPositions={scrollPositions.current} animateEntrance={animateEntrance}/>)}
+        search={location.search} scrollPositions={scrollPositions.current} animateEntrance={animateEntrance} connection={connection}/>)}
     </>
   }
-  return <><Brand/><main className="garage"><h1>My vehicles</h1>{error ? <>
-    <p role="alert">{error}</p>
-    <button onClick={() => { setError(''); setAttempt(attempt + 1) }}>Retry</button>
+  const signIn = `/auth/sign-in?${new URLSearchParams({ returnTo: location.pathname + location.search })}`
+  return <><Brand/><main className="garage"><h1 tabIndex={-1}>{access === 'signIn' ? 'Sign in again' : access === 'denied' ? 'Access denied' : 'My vehicles'}</h1>{error ? <>
+    <p role="alert">{error.message}</p>
+    {access ? <a className="action-link" href={signIn}>{access === 'signIn' ? 'Continue to sign-in' : 'Switch accounts'}</a>
+      : <button onClick={retryGarage}>Retry</button>}
   </> : <LoadingRows label="Loading vehicles…"/>}</main></>
 }
 
