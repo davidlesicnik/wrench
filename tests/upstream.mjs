@@ -44,6 +44,9 @@ createServer(async (req, res) => {
     if (req.headers.cookie === 'session=member') {
       return res.writeHead(200, { 'Remote-User': 'fixture', 'Remote-Groups': 'users,admins' }).end()
     }
+    if (req.headers.cookie === 'session=other-member') {
+      return res.writeHead(200, { 'Remote-User': 'other-fixture', 'Remote-Groups': 'users,admins' }).end()
+    }
     if (req.headers.cookie === 'session=outsider') {
       return res.writeHead(200, { 'Remote-User': 'guest', 'Remote-Groups': 'users' }).end()
     }
@@ -117,7 +120,9 @@ createServer(async (req, res) => {
     if (form.notes?.startsWith('Normalize on read: ')) form.notes = form.notes.slice('Normalize on read: '.length)
     const id = ++expenseId
     rows.push({ ...form, id, tags: 'fixture', files: [{ name: 'Receipt', location: '/receipt.png' }],
-      extraFields: [{ name: 'Shop', value: 'Fixture shop' }], ...(match[1] === 'gas' ? { startingSoc: 34, endingSoc: 87 } : {}) })
+      extraFields: [{ name: 'Shop', value: 'Fixture shop' }], ...(match[1] === 'gas' ? {
+        startingSoc: Number(form.startingSoc ?? 34), endingSoc: Number(form.endingSoc ?? 87)
+      } : {}) })
     records.set(key, rows)
     if (match[1] === 'service' && form.description?.startsWith('Maintenance recovery ')) return req.socket.destroy()
     return res.end(match[1] === 'service' ? JSON.stringify({ success: true, additionalData: { recordId: id } }) : 'true')

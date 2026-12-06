@@ -23,11 +23,20 @@
   --section-title-size: 1.0625rem;
   --bottom-nav-offset: max(.625rem, env(safe-area-inset-bottom));
   --bottom-nav-space: calc(5.75rem + var(--bottom-nav-offset));
+  --sticky-header-space: calc(4rem + env(safe-area-inset-top));
   background: var(--canvas);
   color: var(--ink);
 }
 
 :root:has(.bottom-nav) {
-  scroll-padding-top: calc(4rem + env(safe-area-inset-top));
+  scroll-padding-top: var(--sticky-header-space);
   scroll-padding-bottom: var(--bottom-nav-space);
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --muted: light-dark(#393943, #d2d2db);
+    --line: light-dark(#747480, #94949f);
+    --action: light-dark(#004382, #a5ceff);
+  }
 }

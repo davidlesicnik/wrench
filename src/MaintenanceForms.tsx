@@ -6,12 +6,14 @@ import { usePanelSheet } from './usePanelSheet'
 import { playHaptic } from './haptics'
 import { ExpenseForm } from './ExpenseForm'
 import type { MaintenanceData, Service } from './maintenanceData'
+import { useSessionDraft } from './editorDraft'
 
 type FinishSheet = (afterClose?: () => void) => void
 
-export function MaintenanceSheet({ title, children, close, canDismiss, editor }: {
+export function MaintenanceSheet({ title, children, close, canDismiss, editor, hideClose = false }: {
   title: string, children: ReactNode | ((finish: FinishSheet) => ReactNode), close: () => void, canDismiss?: () => boolean
   editor?: { save: ReactNode, discard: boolean, busy: boolean }
+  hideClose?: boolean
 }) {
   const { dialog, swipe, dismiss, isClosing } = usePanelSheet(requestClose, editor ? '.editor-fields' : undefined)
   const finish: FinishSheet = (afterClose = close) => dismiss(afterClose)
@@ -38,30 +40,66 @@ export function MaintenanceSheet({ title, children, close, canDismiss, editor }:
       <button type="button" className="secondary" disabled={editor.busy} onClick={requestClose}>Cancel</button>
       <h2>{title}</h2>{editor.save}
     </header> : <header className="maintenance-sheet-header sheet-swipe-area" {...swipe}>
-      <h2>{title}</h2><button className="secondary" onClick={requestClose}>Close</button>
+      <h2>{title}</h2>{!hideClose && <button className="secondary" onClick={requestClose}>Close</button>}
     </header>}
     {typeof children === 'function' ? children(finish) : children}
   </dialog>
 }
 
+export function ConfirmAction({ title, message, action, close, run, destructive = false }: {
+  title: string, message: string, action: string, close: () => void, run: () => Promise<void>, destructive?: boolean
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const sending = useRef(false)
+  return <MaintenanceSheet title={title} close={close} canDismiss={() => !sending.current} hideClose>
+    {finish => <div className="maintenance-sheet-body">
+      <p>{message}</p>
+      {error && <p role="alert">{error}</p>}
+      <div className="discard-actions">
+        <button className="secondary" autoFocus disabled={busy} onClick={() => finish()}>Cancel</button>
+        <button className={destructive ? 'discard-button' : undefined} disabled={busy} onClick={async () => {
+          if (sending.current) return
+          sending.current = true
+          setBusy(true)
+          setError('')
+          try { await run(); finish() }
+          catch (cause) {
+            setError(cause instanceof Error ? cause.message : 'Could not complete the action. Try again.')
+            sending.current = false
+            setBusy(false)
+          }
+        }}>{action}</button>
+      </div>
+    </div>}
+  </MaintenanceSheet>
+}
+
 const metrics = ['Odometer', 'Date', 'Both'] as const
 
-export function ReminderEditor({ initial, mode, unit, data, close, saved, onSaved, local = false }: {
+export function ReminderEditor({ initial: base, mode, unit, data, close, saved, onSaved, local = false, draftId }: {
   local?: boolean
   initial: ReminderValues, mode: 'add' | 'edit' | 'schedule', unit: string, data: MaintenanceData,
   close: () => void, saved: (target: ReminderValues) => Promise<void>, onSaved?: (target: ReminderValues) => void
+  draftId?: string
 }) {
-  const [metric, setMetric] = useState<Metric>(initial.metric)
-  const [description, setDescription] = useState(initial.description)
-  const [dueDate, setDate] = useState(mode === 'schedule' ? '' : initial.dueDate ?? todayDate())
-  const [odometer, setOdometer] = useState(mode === 'schedule' ? '' : initial.dueOdometer?.toString() ?? '')
-  const [notes, setNotes] = useState(initial.notes)
-  const [tags, setTags] = useState(initial.tags)
-  const [exact, setExact] = useState(mode !== 'add')
-  const [start, setStart] = useState('')
-  const [distance, setDistance] = useState('')
+  const [initial] = useState(base)
+  const draft = useSessionDraft<{ metric: Metric, description: string, dueDate: string, odometer: string,
+    notes: string, tags: string, exact: boolean, start: string, distance: string, startEdited: boolean }>(draftId ?? 'reminder')
+  const restore = draft.initial
+  const initialDate = mode === 'schedule' ? '' : initial.dueDate ?? todayDate()
+  const initialReading = mode === 'schedule' ? '' : initial.dueOdometer?.toString() ?? ''
+  const [metric, setMetric] = useState(restore?.metric ?? initial.metric)
+  const [description, setDescription] = useState(restore?.description ?? initial.description)
+  const [dueDate, setDate] = useState(restore?.dueDate ?? initialDate)
+  const [odometer, setOdometer] = useState(restore?.odometer ?? initialReading)
+  const [notes, setNotes] = useState(restore?.notes ?? initial.notes)
+  const [tags, setTags] = useState(restore?.tags ?? initial.tags)
+  const [exact, setExact] = useState(restore?.exact ?? (mode !== 'add'))
+  const [start, setStart] = useState(restore?.start ?? '')
+  const [distance, setDistance] = useState(restore?.distance ?? '')
   const [lookup, setLookup] = useState<'idle' | 'loading' | 'done' | 'unavailable'>('idle')
-  const startEdited = useRef(false)
+  const startEdited = useRef(restore?.startEdited ?? false)
   const [discard, setDiscard] = useState(false)
   const [error, setError] = useState('')
   const [uncertain, setUncertain] = useState(false)
@@ -96,8 +134,12 @@ export function ReminderEditor({ initial, mode, unit, data, close, saved, onSave
   const valid = description.trim() && (metric === 'Odometer' || dueDate >= '0002-01-01') &&
     (metric === 'Date' || targetReading !== null) && (exact || metric === 'Date' || lookup !== 'loading')
   const edited = exact !== (mode !== 'add') || description !== initial.description || metric !== initial.metric || notes !== initial.notes || tags !== initial.tags ||
-    dueDate !== (mode === 'schedule' ? '' : initial.dueDate ?? todayDate()) ||
-    odometer !== (mode === 'schedule' ? '' : initial.dueOdometer?.toString() ?? '') || !!distance || startEdited.current
+    dueDate !== initialDate || odometer !== initialReading || !!distance || startEdited.current
+  useLayoutEffect(() => {
+    if (saving.current) return
+    if (edited) draft.write({ metric, description, dueDate, odometer, notes, tags, exact, start, distance, startEdited: startEdited.current })
+    else draft.clear()
+  }, [edited, metric, description, dueDate, odometer, notes, tags, exact, start, distance])
   function canDismiss() {
     if (saving.current) return false
     if (discard) setDiscard(false)
@@ -126,12 +168,14 @@ export function ReminderEditor({ initial, mode, unit, data, close, saved, onSave
       dueOdometer: metric === 'Date' ? null : targetReading, notes: mode === 'add' ? notes.trim() : notes, tags: mode === 'add' ? tags.trim() : tags }
     try {
       await saved(target)
+      draft.clear()
       playHaptic('success')
       finish(onSaved ? () => onSaved(target) : undefined)
     } catch (cause) {
       const status = (cause as { status?: number }).status
       if (mode === 'add' && !local && (!status || status >= 500)) {
         setUncertain(true)
+        draft.clear()
         setError('Could not confirm the save. Check the calendar before adding it again.')
       } else setError(cause instanceof Error ? cause.message : 'Could not save the reminder.')
       saving.current = false
@@ -139,17 +183,18 @@ export function ReminderEditor({ initial, mode, unit, data, close, saved, onSave
     }
   }
 
-  const title = mode === 'add' ? 'New reminder' : mode === 'edit' ? 'Edit reminder' : 'Reschedule reminder'
-  const saveLabel = mode === 'add' && !local ? 'Save reminder' : 'Save on this device'
+  const retrying = draftId?.startsWith('queue-')
+  const title = mode === 'add' ? 'New reminder' : retrying ? 'Edit queued reminder' : mode === 'edit' ? 'Edit reminder' : 'Reschedule reminder'
+  const saveLabel = retrying ? 'Save and retry' : mode === 'add' && !local ? 'Save reminder' : 'Save on this device'
   return <MaintenanceSheet title={title} close={close} canDismiss={canDismiss} editor={{ discard, busy,
-    save: <button form={formId} aria-label={saveLabel} disabled={!valid || busy || uncertain}>{busy ? 'Saving…' : 'Save'}</button>
+    save: <button form={formId} aria-label={saveLabel} disabled={!valid || busy || uncertain}>{busy ? 'Saving…' : retrying ? 'Save and retry' : 'Save'}</button>
   }}>
     {finish => <>{discard && <div className="discard-prompt">
       <h3>Discard changes?</h3>
       <p>Your changes will be lost.</p>
       <div className="discard-actions">
         <button className="secondary" ref={keepEditing} onClick={() => setDiscard(false)}>Keep editing</button>
-        <button className="discard-button" onClick={() => finish()}>Discard</button>
+        <button className="discard-button" onClick={() => { draft.clear(); finish() }}>Discard</button>
       </div>
     </div>}
     <form id={formId} hidden={discard} className="maintenance-sheet-body editor-fields" onSubmit={event => void submit(event, finish)}>
@@ -157,14 +202,14 @@ export function ReminderEditor({ initial, mode, unit, data, close, saved, onSave
       <fieldset disabled={busy || uncertain}>
         {mode !== 'schedule' && <label>Reminder<input required value={description} onChange={event => setDescription(event.target.value)} placeholder="Oil change"/></label>}
         <SegmentedControl label="Schedule" options={metrics} value={metric}
-          select={setMetric} haptics={false} renderLabel={value => value === 'Odometer' ? 'Mileage' : value}/>
+          select={setMetric} haptics={false} renderLabel={value => value === 'Odometer' ? (unit === 'h' ? 'Hours' : 'Mileage') : value}/>
         {metric !== 'Odometer' && <>
           <label>Due date<input type="date" required value={dueDate} onChange={event => setDate(event.target.value)}/></label>
           {mode === 'add' && <div className="maintenance-actions">{[1, 12].map(months => <button type="button" className="secondary" key={months}
             onClick={() => setDate(datePreset(todayDate(), months))}>In 1 {months === 1 ? 'month' : 'year'}</button>)}</div>}
         </>}
         {metric !== 'Date' && <>
-          <label>{exact ? `Odometer target (${unit})` : `Remind me in (${unit})`}
+          <label>{exact ? `${unit === 'h' ? 'Operating hours' : 'Odometer'} target (${unit})` : `Remind me in (${unit})`}
             <input inputMode="numeric" required value={exact ? odometer : distance}
               onChange={event => (exact ? setOdometer : setDistance)(event.target.value)}/></label>
           {mode === 'add' && !exact && <>
@@ -176,11 +221,11 @@ export function ReminderEditor({ initial, mode, unit, data, close, saved, onSave
             <label>Starting reading ({unit})<input inputMode="numeric" value={start}
               onChange={event => { startEdited.current = true; setStart(event.target.value) }}/></label>
             <p className="home-note">{lookup === 'loading' ? 'Getting the recorded odometer…' :
-              lookup === 'unavailable' && !startEdited.current ? 'Recorded odometer unavailable. Enter a starting reading.' :
-              targetReading !== null ? `Reminder at ${targetReading.toLocaleString()} ${unit}` : 'Enter a positive distance to calculate the target.'}</p>
+              lookup === 'unavailable' && !startEdited.current ? 'Recorded reading unavailable. Enter a starting reading.' :
+              targetReading !== null ? `Reminder at ${targetReading.toLocaleString()} ${unit}` : `Enter a positive ${unit === 'h' ? 'number of hours' : 'distance'} to calculate the target.`}</p>
           </>}
           {mode === 'add' && <label className="maintenance-check"><input type="checkbox" checked={exact}
-            onChange={event => setExact(event.target.checked)}/>At a specific odometer reading</label>}
+            onChange={event => setExact(event.target.checked)}/>{unit === 'h' ? 'At a specific number of hours' : 'At a specific odometer reading'}</label>}
         </>}
         {metric === 'Both' && <p className="home-note">Whichever comes first</p>}
         {mode !== 'schedule' && <details open={mode === 'edit' ? true : undefined}>
@@ -195,16 +240,22 @@ export function ReminderEditor({ initial, mode, unit, data, close, saved, onSave
 }
 
 export function RecordService({ reminder, data, unit, close, saved }: {
-  reminder: Reminder, data: MaintenanceData, unit: string, close: () => void, saved: () => void
+  reminder: Reminder, data: MaintenanceData, unit: string, close: () => void, saved: (outcome: string) => void
 }) {
-  const [action, setAction] = useState('unchanged')
-  const [relative, setRelative] = useState(false)
-  return <ExpenseForm close={close} saved={saved} unit={unit} linked={{
+  const restore = useSessionDraft<Record<string, string>>(`service-${reminder.id}`).initial
+  const [action, setAction] = useState(restore?.reminderAction ?? 'unchanged')
+  const [relative, setRelative] = useState(restore?.relative === 'on')
+  const outcome = action === 'remove' ? 'The reminder will be removed after the service syncs.' :
+    action === 'schedule' ? 'The new reminder schedule will sync after the service.' : 'The existing reminder stays as scheduled.'
+  const nextTarget = reminder.metric === 'Date' ? 'Set next due date' : reminder.metric === 'Both' ? `Set next due date and ${unit === 'h' ? 'hours' : 'mileage'}` : `Set next ${unit === 'h' ? 'hours' : 'mileage'} target`
+  return <ExpenseForm close={close} saved={() => saved(outcome)} unit={unit} linked={{
+    id: reminder.id,
     description: reminder.description,
+    outcome,
     fields: <>
       <fieldset className="maintenance-service-actions">
         <legend>After recording</legend>
-        {[['unchanged', 'Leave reminder unchanged'], ['schedule', 'Set next due date / mileage'], ['remove', 'Remove reminder permanently']]
+        {[['unchanged', 'Keep current reminder'], ['schedule', nextTarget], ['remove', 'Remove reminder permanently']]
           .map(([value, label]) => <label key={value} className="maintenance-check"><input type="radio" name="reminderAction" value={value}
             checked={action === value} onChange={() => setAction(value)}/>{label}</label>)}
       </fieldset>
@@ -212,8 +263,8 @@ export function RecordService({ reminder, data, unit, close, saved }: {
         {reminder.metric !== 'Odometer' && <label>Next due date<input type="date" name="nextDate" required/></label>}
         {reminder.metric !== 'Date' && <>
           <label className="maintenance-check"><input type="checkbox" checked={relative} name="relative"
-            onChange={event => setRelative(event.target.checked)}/>Add distance to service odometer</label>
-          <label>{relative ? `Distance after this service (${unit})` : `Next odometer target (${unit})`}
+            onChange={event => setRelative(event.target.checked)}/>{unit === 'h' ? 'Add hours to this service reading' : 'Add distance to service odometer'}</label>
+          <label>{relative ? `${unit === 'h' ? 'Hours' : 'Distance'} after this service (${unit})` : `Next ${unit === 'h' ? 'operating hours' : 'odometer'} target (${unit})`}
             <input name="nextReading" inputMode="numeric" required/></label>
         </>}
       </>}

@@ -46,13 +46,24 @@ const decimal = new Intl.NumberFormat('en-US', {
   useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 2
 })
 
-const currency = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'EUR' })
+export const expenseCurrency = 'EUR'
+const currency = new Intl.NumberFormat(undefined, { style: 'currency', currency: expenseCurrency })
 export function formatExpenseAmount(cents: number) {
   return currency.format(cents / 100)
 }
 
 export function expenseUrl(vehicleId: number) {
   return `/api/vehicles/${vehicleId}/expenses`
+}
+
+const upstreamTabs: Record<string, string> = { Fuel: 'gas', Service: 'servicerecord', Repair: 'accident', Upgrade: 'upgrade', Tax: 'tax' }
+export function upstreamExpensePath(vehicleId: number, type: string) {
+  const tab = Object.hasOwn(upstreamTabs, type) ? upstreamTabs[type] : undefined
+  return tab ? `/api/manage-lubelogger/vehicles/${vehicleId}/${tab}` : '/api/manage-lubelogger'
+}
+
+export class ExpenseChangedError extends Error {
+  constructor() { super('This expense has changed. Review the latest values before saving your edits.') }
 }
 
 export function expenseKey(row: Pick<Expense, 'id' | 'type'>) {
@@ -96,10 +107,11 @@ export function useExpenseHistory(vehicleId: number, { account, scope }: Owner) 
     if (response?.ok) return
     if (response?.status === 404 || response?.status === 409) {
       refresh()
-      throw new Error(response.status === 404 ? 'This expense was removed in LubeLogger.' :
-        'This expense has changed. Close the editor and reopen the expense to see the latest version.')
+      if (response.status === 409) throw new ExpenseChangedError()
+      throw new Error('This expense was removed in LubeLogger.')
     }
     if (response?.headers.has('X-Wrench-Auth') || response?.status === 412) {
+      window.dispatchEvent(new Event('wrench-check-access'))
       throw new Error('Check your sign-in before saving changes.')
     }
     if (response?.status === 401 || response?.status === 403) {

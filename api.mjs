@@ -41,6 +41,13 @@ export async function serveApi(req, res) {
   }
   if (req.method !== 'GET') return res.writeHead(405, { Allow: 'GET' }).end()
   if (req.url === '/api/manage-lubelogger') return res.writeHead(302, { Location: base.href }).end()
+  const manage = /^\/api\/manage-lubelogger\/vehicles\/([1-9]\d*)\/(gas|servicerecord|accident|upgrade|tax|reminder)$/.exec(req.url)
+  if (manage) {
+    const url = new URL('Vehicle/Index', base)
+    url.searchParams.set('vehicleId', manage[1])
+    url.searchParams.set('tab', manage[2])
+    return res.writeHead(302, { Location: url.href }).end()
+  }
   const photo = /^\/api\/vehicles\/([1-9]\d*)\/photo$/.exec(req.url)
   if (photo) {
     const url = photoUrls.get(photo[1])

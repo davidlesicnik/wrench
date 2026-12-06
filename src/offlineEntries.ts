@@ -13,6 +13,7 @@ export type Entry = Draft & {
   id: string
   phase: 'queued' | 'sending' | 'review' | 'rejected' | 'saved'
   recordId?: number
+  rejection?: number
 }
 
 export const entryStatus = {
@@ -74,12 +75,12 @@ export function useOfflineEntries({ account, scope }: Owner, vehicle: number, au
         const headers = ownerHeaders({ account, scope })
         const session = await fetch('/api/session', { headers })
         if (!session.ok) return
-        const transition = (id: string, from: Entry['phase'], to: Entry['phase'], recordId?: number) => {
+        const transition = (id: string, from: Entry['phase'], to: Entry['phase'], recordId?: number, rejection?: number) => {
           let changed = false
           return update(rows => rows.map(row => {
             if (row.id !== id || row.phase !== from) return row
             changed = true
-            return { ...row, phase: to, recordId }
+            return { ...row, phase: to, recordId, rejection }
           })).then(() => changed)
         }
 
@@ -101,7 +102,7 @@ export function useOfflineEntries({ account, scope }: Owner, vehicle: number, au
               const receipt = await response?.json().catch(() => undefined)
               if (Number.isSafeInteger(receipt?.id) && receipt.id > 0) recordId = receipt.id
             }
-            await transition(entry.id, 'sending', phase, recordId)
+            await transition(entry.id, 'sending', phase, recordId, phase === 'rejected' ? response?.status : undefined)
             if (refusedAccess || !response) break
             if (phase !== 'saved') continue
           } else if (entry.phase !== 'saved') continue
@@ -174,15 +175,26 @@ export function useOfflineEntries({ account, scope }: Owner, vehicle: number, au
 
   async function resolve(entry: Entry, retry: boolean) {
     await update(rows => rows.flatMap(row => {
-      if (row.id !== entry.id || row.phase !== entry.phase || row.phase === 'sending' ||
+      if (row.id !== entry.id || row.phase !== entry.phase || row.phase === 'sending' || JSON.stringify(row.body) !== JSON.stringify(entry.body) ||
           (row.phase === 'saved' && (retry || row.kind !== 'expenses'))) return [row]
-      return retry ? [{ ...row, phase: 'queued' }] : []
+      return retry ? [{ ...row, phase: 'queued', rejection: undefined }] : []
     }))
     if (retry) void sync()
     else if (entry.phase === 'saved') onRefresh.current(entry.kind)
   }
 
-  return { entries, enqueue, sync, resolve }
+  async function replaceRejected(entry: Entry, draft: Draft) {
+    await update(rows => {
+      const current = rows.find(row => row.id === entry.id)
+      if (current?.phase !== 'rejected' || current.kind !== draft.kind || JSON.stringify(current.body) !== JSON.stringify(entry.body)) {
+        throw new Error('This queue entry has changed. Close the editor and review the current entry.')
+      }
+      return rows.map(row => row.id === current.id ? { ...draft, id: row.id, phase: 'queued' } : row)
+    })
+    void sync()
+  }
+
+  return { entries, enqueue, sync, resolve, replaceRejected }
 }
 
 export type OfflineEntries = ReturnType<typeof useOfflineEntries>

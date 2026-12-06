@@ -26,6 +26,21 @@ export async function authorize(req, res) {
   }
 
   const target = new URL(publicOrigin + req.url)
+  const isDocument = read && req.headers.accept?.includes('text/html') && !target.pathname.startsWith('/api/')
+  const login = new URL(portal)
+  login.searchParams.set('rd', target.href)
+  if (read && target.pathname === '/auth/sign-in') {
+    let destination = new URL('/', publicOrigin)
+    try {
+      const requested = new URL(target.searchParams.get('returnTo') ?? '/', publicOrigin)
+      if (requested.origin === publicOrigin && /^\/(?:garage|vehicles\/[1-9]\d*\/(?:home|expenses|stats|maintenance))?$/.test(requested.pathname)) {
+        destination = requested
+      }
+    } catch { /* Start at the garage when the return path is invalid. */ }
+    login.searchParams.set('rd', destination.href)
+    res.writeHead(302, { Location: login.href }).end()
+    return false
+  }
   try {
     const response = await fetch(portal + '/api/authz/auth-request', {
       headers: {
@@ -47,10 +62,12 @@ export async function authorize(req, res) {
         res.setHeader('X-Wrench-Account', account)
         return true
       }
-      res.writeHead(403, { 'X-Wrench-Auth': 'required' }).end()
-    } else if (response.status === 401 && read && req.headers.accept?.includes('text/html') && !target.pathname.startsWith('/api/')) {
-      const login = new URL(portal)
-      login.searchParams.set('rd', target.href)
+      if (isDocument) {
+        const href = login.href.replaceAll('&', '&amp;').replaceAll('"', '&quot;')
+        res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'X-Wrench-Auth': 'required' })
+          .end(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>Access denied · Wrench</title><style>body{font:1rem system-ui;max-width:36rem;margin:3rem auto;padding:0 1rem}a{display:inline-flex;align-items:center;min-height:44px}</style><main><h1>Access denied</h1><p>Your account does not have access to this garage. Ask the garage administrator for access or switch accounts.</p><a href="${href}">Open sign-in portal</a></main></html>`)
+      } else res.writeHead(403, { 'X-Wrench-Auth': 'required' }).end()
+    } else if (response.status === 401 && isDocument) {
       res.writeHead(302, { Location: login.href }).end()
     } else {
       const status = [401, 403].includes(response.status) ? response.status : 503

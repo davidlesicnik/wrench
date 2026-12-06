@@ -8,7 +8,7 @@ test('moves one selection lens between tabs and respects reduced motion', async 
   const lens = nav.locator('.bottom-nav-lens')
   const home = nav.getByRole('link', { name: 'Home' })
   const expenses = nav.getByRole('link', { name: 'Expenses' })
-  const stats = nav.getByRole('link', { name: 'Stats' })
+  const stats = nav.getByRole('link', { name: 'Statistics' })
   await expect(lens).toHaveCount(1)
   await expect(lens).toHaveCSS('transition-property', 'transform')
   await expect(lens).not.toHaveCSS('transition-duration', '0s')

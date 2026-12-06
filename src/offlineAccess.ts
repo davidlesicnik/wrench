@@ -54,6 +54,7 @@ export function useOfflineAccess(garage: (Owner & { offline: boolean, offlineRea
   const scope = garage?.scope
   const readyFromGarage = garage?.offline || garage?.offlineReady
   const [owner, setOwner] = useState<Owner | null>(null)
+  const [failedOwner, setFailedOwner] = useState<Owner | null>(null)
   useEffect(() => {
     if (!supported) return
     const changed = (event: MessageEvent) => {
@@ -75,9 +76,15 @@ export function useOfflineAccess(garage: (Owner & { offline: boolean, offlineRea
       if (!navigator.onLine || document.hidden) return
       const started = ++attempt
       void prepareOffline({ account, scope }).then(() => {
-        if (mounted && started === attempt) setOwner({ account, scope })
+        if (mounted && started === attempt) {
+          setFailedOwner(null)
+          setOwner({ account, scope })
+        }
       }).catch(() => {
-        if (mounted && started === attempt) timer = window.setTimeout(prepare, 5000)
+        if (mounted && started === attempt) {
+          setFailedOwner({ account, scope })
+          timer = window.setTimeout(prepare, 5000)
+        }
       })
     }
     prepare()
@@ -93,5 +100,6 @@ export function useOfflineAccess(garage: (Owner & { offline: boolean, offlineRea
     }
   }, [account, scope, readyFromGarage])
 
-  return { supported, ready: Boolean(readyFromGarage || (owner && owner.account === account && owner.scope === scope)) }
+  return { supported, ready: Boolean(readyFromGarage || (owner && owner.account === account && owner.scope === scope)),
+    failed: failedOwner?.account === account && failedOwner?.scope === scope }
 }

@@ -1,11 +1,11 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useId, useLayoutEffect, useRef } from 'react'
 import { playHaptic, playSelectionTick } from './haptics'
 
 type Series = { kind: 'fuel' | 'other', values: (number | null)[] }
 
 const inset = 8
 
-export function StatisticsChart({ title, labels, series, selected, onSelect, formatAxis, describe, zeroBased = false }: {
+export function StatisticsChart({ title, labels, series, selected, onSelect, formatAxis, describe, axis, dates, zeroBased = false }: {
   title: string
   labels: string[]
   series: readonly Series[]
@@ -13,12 +13,17 @@ export function StatisticsChart({ title, labels, series, selected, onSelect, for
   onSelect: (index: number) => void
   formatAxis: (value: number) => string
   describe: (index: number) => string
+  axis: string
+  dates?: number[]
   zeroBased?: boolean
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const touchStart = useRef<{ x: number, y: number } | null>(null)
   const last = labels.length - 1
   const current = selected ?? last
+  const descriptionId = useId()
+  const timeRange = dates ? dates[last] - dates[0] : 0
+  const fractionAt = (index: number) => last === 0 ? .5 : dates && timeRange > 0 ? (dates[index] - dates[0]) / timeRange : index / last
   let low = zeroBased ? 0 : Infinity
   let high = zeroBased ? 0 : -Infinity
   for (const line of series) {
@@ -47,7 +52,7 @@ export function StatisticsChart({ title, labels, series, selected, onSelect, for
       ctx.scale(ratio, ratio)
       const style = getComputedStyle(plot)
       const color = (kind: string) => style.getPropertyValue('--chart-' + kind).trim()
-      const x = (index: number) => last === 0 ? width / 2 : inset + index / last * (width - 2 * inset)
+      const x = (index: number) => inset + fractionAt(index) * (width - 2 * inset)
       const y = (value: number) => inset + (top - value) / (top - bottom) * (height - 2 * inset)
 
       ctx.strokeStyle = color('grid')
@@ -68,6 +73,7 @@ export function StatisticsChart({ title, labels, series, selected, onSelect, for
       ctx.lineJoin = 'round'
       for (const { kind, values } of series) {
         ctx.strokeStyle = color(kind)
+        ctx.setLineDash(series.length > 1 && kind === 'other' ? [5, 4] : [])
         ctx.beginPath()
         values.forEach((value, index) => {
           if (value === null) return
@@ -76,13 +82,16 @@ export function StatisticsChart({ title, labels, series, selected, onSelect, for
         })
         ctx.stroke()
       }
+      ctx.setLineDash([])
       // Draw markers after both lines so coincident values remain visible.
       series.forEach(({ kind, values }, line) => {
         ctx.strokeStyle = color(kind)
         values.forEach((value, index) => {
           if (value === null || (last > 3 && selected !== index)) return
           ctx.beginPath()
-          ctx.arc(x(index), y(value), selected === index ? 5.5 - line * 2.5 : 2.5, 0, Math.PI * 2)
+          const radius = selected === index ? 5.5 - line * 2.5 : 2.5
+          if (series.length > 1 && kind === 'other') ctx.rect(x(index) - radius, y(value) - radius, radius * 2, radius * 2)
+          else ctx.arc(x(index), y(value), radius, 0, Math.PI * 2)
           ctx.stroke()
         })
       })
@@ -95,12 +104,19 @@ export function StatisticsChart({ title, labels, series, selected, onSelect, for
       observer.disconnect()
       theme.removeEventListener('change', draw)
     }
-  }, [top, bottom, last, selected, series])
+  }, [top, bottom, last, selected, series, dates])
 
   function selectAt(plot: HTMLCanvasElement, x: number) {
     const rect = plot.getBoundingClientRect()
     const fraction = (x - rect.left - inset) / (rect.width - 2 * inset)
-    const index = Math.max(0, Math.min(last, Math.round(fraction * last)))
+    let first = 0
+    let end = last
+    while (first < end) {
+      const middle = Math.floor((first + end) / 2)
+      if (fraction <= (fractionAt(middle) + fractionAt(middle + 1)) / 2) end = middle
+      else first = middle + 1
+    }
+    const index = first
     if (index !== selected) {
       playSelectionTick()
       onSelect(index)
@@ -112,7 +128,8 @@ export function StatisticsChart({ title, labels, series, selected, onSelect, for
       {ticks.map((value, index) => <span key={index}>{formatAxis(value)}</span>)}
     </div>
     <div className="stats-chart-plot">
-      <canvas ref={canvas} tabIndex={0} role="slider" aria-label={title} aria-valuemin={1}
+      <p className="visually-hidden" id={descriptionId}>Line chart from {labels[0]} to {labels[last]}. {axis} ranges from {formatAxis(bottom)} to {formatAxis(top)}. Use View data for all values.</p>
+      <canvas ref={canvas} tabIndex={0} role="slider" aria-label={title} aria-describedby={descriptionId} aria-valuemin={1}
         aria-valuemax={labels.length} aria-valuenow={current + 1} aria-valuetext={describe(current)}
         onPointerDown={event => {
           if (!event.isPrimary || event.button !== 0) return
