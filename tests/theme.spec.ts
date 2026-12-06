@@ -201,6 +201,37 @@ test('keeps the toolbar reachable with enlarged text and a short viewport', asyn
   await expect(sheet.getByRole('button', { name: 'Cancel' })).toBeInViewport({ ratio: 1 })
 })
 
+test('keeps navigation compact and labeled on a short screen at 200% text', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.addInitScript(() => localStorage.setItem('wrench-text-size', '200'))
+  await page.goto('/vehicles/7/stats')
+  const heading = page.getByRole('heading', { name: 'Statistics', exact: true })
+  await expect(heading).toBeVisible()
+  expect((await heading.boundingBox())!.height).toBeLessThan(60)
+
+  const nav = page.getByRole('navigation', { name: 'Main navigation' })
+  expect((await nav.boundingBox())!.height).toBeLessThan(112)
+  for (const name of ['Home', 'Expenses', 'Statistics', 'Maintenance']) {
+    const tab = nav.getByRole('link', { name })
+    await expect(tab).toBeInViewport({ ratio: 1 })
+    expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  }
+  await nav.getByRole('link', { name: 'Maintenance' }).click()
+  const add = page.getByRole('button', { name: 'Add reminder' })
+  await expect(add.getByText('Add reminder')).toBeHidden()
+  await add.click()
+  await expect(page.getByRole('dialog', { name: 'New reminder' })).toBeVisible()
+})
+
+test('labels the maintenance toolbar action when there is room', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/vehicles/7/maintenance')
+  const add = page.locator('.panel-toolbar').getByRole('button', { name: 'Add reminder' })
+  await expect(add.getByText('Add reminder')).toBeVisible()
+  await add.click()
+  await expect(page.getByRole('dialog', { name: 'New reminder' })).toBeVisible()
+})
+
 test('keeps the reminder toolbar visible while its fields scroll', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 480 })
   await page.goto('/vehicles/7/maintenance')
