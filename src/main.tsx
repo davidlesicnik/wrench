@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { fetchVehicles, type Garage as GarageData, type Vehicle } from './vehicles'
+import { fetchVehicles, odometerUnit, type Garage as GarageData, type Vehicle } from './vehicles'
 import { BrowserRouter, Link, useLocation, useNavigate } from 'react-router-dom'
 import { Expenses } from './Expenses'
 import { Maintenance } from './Maintenance'
@@ -11,7 +11,8 @@ import { Home, HomeVehicleHeader } from './Home'
 import { homeOverview } from './homeOverview'
 import { LoadingRows } from './LoadingRows'
 import { Statistics } from './Statistics'
-import { calendarDate, todayDate, types, useExpenseHistory } from './expenseHistory'
+import { calendarDate, todayDate, types, useExpenseHistory, type LoadedExpense } from './expenseHistory'
+import { ExpenseForm } from './ExpenseForm'
 import { VehiclePanel } from './VehiclePanel'
 import { Icon } from './Icon'
 import { playHaptic, playSelectionTick } from './haptics'
@@ -212,6 +213,44 @@ function VehicleScreens({ garage, vehicle, active, search, scrollPositions, anim
   entries: OfflineEntries, offlineEnabled: boolean
 }) {
   const { pathname, key } = useLocation()
+  const [expenseEdit, setExpenseEdit] = useState<{
+    row: LoadedExpense, trigger: HTMLButtonElement, fallback: HTMLElement | null, dateChanged?: boolean
+  } | null>(null)
+  const activeExpenseEdit = useRef(expenseEdit)
+  const expenseFocusFrame = useRef(0)
+  const [expenseUpdated, setExpenseUpdated] = useState(false)
+  useLayoutEffect(() => {
+    setExpenseEdit(null)
+    setExpenseUpdated(false)
+    return () => {
+      activeExpenseEdit.current = null
+      cancelAnimationFrame(expenseFocusFrame.current)
+    }
+  }, [key])
+
+  function startExpenseEdit(row: LoadedExpense, trigger: HTMLButtonElement) {
+    const fallback = trigger.closest('.vehicle-tab')?.querySelector<HTMLElement>('[data-expense-return-focus]') ?? null
+    const draft = { row, trigger, fallback }
+    activeExpenseEdit.current = draft
+    setExpenseEdit(draft)
+    setExpenseUpdated(false)
+  }
+
+  function finishExpenseEdit(draft: NonNullable<typeof expenseEdit>, saved: boolean) {
+    if (saved) history.refresh()
+    if (activeExpenseEdit.current !== draft) return
+    activeExpenseEdit.current = null
+    setExpenseEdit(null)
+    setExpenseUpdated(saved)
+    if (saved) playHaptic('success')
+    expenseFocusFrame.current = requestAnimationFrame(() => {
+      if (activeExpenseEdit.current) return
+      if ((saved && draft.dateChanged) || !draft.trigger.isConnected) draft.fallback?.focus()
+      else draft.trigger.focus({ preventScroll: true })
+    })
+  }
+
+  const editExpense = garage.offline ? undefined : startExpenseEdit
   const [addingReminder, setAddingReminder] = useState<string | null>(null)
   const hasCurrentServices = !history.loading && !history.error && history.history && !history.history.missing.includes('Service')
   const localServices = maintenance.work.filter(item => item.service && (item.phase !== 'done' || !hasCurrentServices))
@@ -257,9 +296,10 @@ function VehicleScreens({ garage, vehicle, active, search, scrollPositions, anim
       refreshExpenses={history.refresh}
       enqueueExpense={offlineEnabled ? body => entries.enqueue({ kind: 'expenses', body }) : undefined}>
       <OfflineNotice garage={garage}/>
+      {expenseUpdated && <p className="panel-save-status" role="status">Expense updated.</p>}
       {showHome && <div className="vehicle-tab" hidden={active !== 'home'}>
         <Home vehicle={vehicle} expenses={history} reminders={maintenance} overview={overview} today={today}
-          pending={pending} detailRows={detailRows}/>
+          pending={pending} detailRows={detailRows} editExpense={editExpense}/>
       </div>}
       {(visitedExpenses || active === 'expenses') && <div className="vehicle-tab" hidden={active !== 'expenses'}>
         {localServices.some(canDeleteLocalService) && <div className="panel-card maintenance-actions">
@@ -275,7 +315,7 @@ function VehicleScreens({ garage, vehicle, active, search, scrollPositions, anim
           : pending.length > 0 && <details className="panel-card expense-sync">
             <summary>Expense sync</summary><OfflineActivity data={entries} kind="expenses"/>
           </details>}
-        <Expenses vehicle={vehicle} expenses={shownHistory} detailRows={detailRows}
+        <Expenses vehicle={vehicle} expenses={shownHistory} detailRows={detailRows} editExpense={editExpense}
           search={active === 'expenses' ? search : expensesSearch}/>
       </div>}
       {(visitedMaintenance || active === 'maintenance') && <div className="vehicle-tab" hidden={active !== 'maintenance'}>
@@ -286,6 +326,13 @@ function VehicleScreens({ garage, vehicle, active, search, scrollPositions, anim
       {(visitedStats || active === 'stats') && <div className="vehicle-tab" hidden={active !== 'stats'}>
         <Statistics vehicle={vehicle} expenses={history}/>
       </div>}
+      {expenseEdit && <ExpenseForm unit={odometerUnit(vehicle)}
+        edit={{ row: expenseEdit.row, submit: async changes => {
+          await history.update(expenseEdit.row, changes)
+          expenseEdit.dateChanged = Object.hasOwn(changes, 'date')
+          if (Object.hasOwn(changes, 'odometer')) void maintenance.refresh()
+        } }}
+        close={() => finishExpenseEdit(expenseEdit, false)} saved={() => finishExpenseEdit(expenseEdit, true)}/>}
     </VehiclePanel>
     <BottomNavigation vehicleId={vehicle.id} active={active} expensesSearch={expensesSearch}/>
   </>

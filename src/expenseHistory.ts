@@ -13,6 +13,7 @@ type Expense = {
   fuelConsumed?: number | string | null
   isFillToFull?: boolean | string | null
   missedFuelUp?: boolean | string | null
+  version?: string
 }
 export type LoadedExpense = Expense & {
   calendarDate: string, cents: number, pendingConfirmation?: boolean, syncStatus?: string, activityId?: string
@@ -86,6 +87,31 @@ export function useExpenseHistory(vehicleId: number, { account, scope }: Owner) 
     setAttempt(value => value + 1)
   }, [])
 
+  async function update(row: LoadedExpense, changes: Record<string, FormDataEntryValue | boolean>) {
+    if (!navigator.onLine) throw new Error('Go online to save changes.')
+    const response = await vehicleRequest(`${expenseUrl(vehicleId)}/${row.id}`, {
+      method: 'PUT', headers: { ...ownerHeaders({ account, scope }), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: row.type, version: row.version, changes })
+    }).catch(() => null)
+    if (response?.ok) return
+    if (response?.status === 404 || response?.status === 409) {
+      refresh()
+      throw new Error(response.status === 404 ? 'This expense was removed in LubeLogger.' :
+        'This expense has changed. Close the editor and reopen the expense to see the latest version.')
+    }
+    if (response?.headers.has('X-Wrench-Auth') || response?.status === 412) {
+      throw new Error('Check your sign-in before saving changes.')
+    }
+    if (response?.status === 401 || response?.status === 403) {
+      throw new Error('The configured key needs permission to edit expenses.')
+    }
+    if (response && [400, 413, 422].includes(response.status)) {
+      const result = await response.json().catch(() => null)
+      throw new Error(result?.message ?? 'The changes were rejected. Check the fields and try again.')
+    }
+    throw new Error('Could not confirm the changes. Check your connection and try again.')
+  }
+
   useEffect(() => {
     const controller = new AbortController()
     request.current = controller
@@ -110,5 +136,5 @@ export function useExpenseHistory(vehicleId: number, { account, scope }: Owner) 
     }
   }, [vehicleId, account, scope, attempt])
 
-  return { history, error, refresh, loading, acceptSnapshot }
+  return { history, error, refresh, loading, acceptSnapshot, update }
 }

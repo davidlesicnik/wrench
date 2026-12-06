@@ -2,15 +2,16 @@ import { Link, useLocation, useNavigationType } from 'react-router-dom'
 import { useLayoutEffect, useState } from 'react'
 import { Icon } from './Icon'
 import { LoadingRows } from './LoadingRows'
-import { ExpenseActivity } from './ExpenseActivity'
+import { ExpenseActivity, type EditExpense } from './ExpenseActivity'
 import { playHaptic } from './haptics'
-import { odometerUnit, type Vehicle } from './vehicles'
+import type { Vehicle } from './vehicles'
 import { calendarDate, formatExpenseAmount, types, useExpenseHistory, type LoadedExpense } from './expenseHistory'
 
 const monthName = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })
 
-export function Expenses({ vehicle, expenses, search, detailRows }: {
+export function Expenses({ vehicle, expenses, search, detailRows, editExpense }: {
   vehicle: Vehicle, expenses: ReturnType<typeof useExpenseHistory>, search: string, detailRows: LoadedExpense[]
+  editExpense?: EditExpense
 }) {
   const { history, error, refresh } = expenses
   const params = new URLSearchParams(search)
@@ -36,7 +37,7 @@ export function Expenses({ vehicle, expenses, search, detailRows }: {
         <label className="expense-category">
           <span>Category</span>
           <span className="expense-category-value" key={category} aria-hidden="true">{category}<Icon name="chevron"/></span>
-          <select value={category} onChange={event => chooseCategory(event.target.value)}>
+          <select data-expense-return-focus value={category} onChange={event => chooseCategory(event.target.value)}>
             {['All', ...types].map(type => <option key={type}>{type}</option>)}
           </select>
         </label>
@@ -45,7 +46,8 @@ export function Expenses({ vehicle, expenses, search, detailRows }: {
       {(error || unavailable.length > 0) && <p role="alert">Could not load {error ? 'all' : unavailable.join(', ')} expenses. <button className="secondary" onClick={refresh}>Retry</button></p>}
       {(!error || Boolean(rows?.length)) && (!rows ? <LoadingRows label="Loading expenses…"/> :
         !all && unavailable.length && !rows.length ? null :
-        rows.length ? <ExpenseList rows={rows} detailRows={detailRows} partial={unavailable.length > 0} unit={odometerUnit(vehicle)}/> :
+        rows.length ? <ExpenseList rows={rows} detailRows={detailRows} partial={unavailable.length > 0}
+          vehicle={vehicle} editExpense={editExpense}/> :
         all ? <p>{unavailable.length ? 'No entries in the available categories.' : monthToDate ? 'No expenses so far this month.' : 'No expenses yet.'}</p> :
         <div className="panel-card expense-empty"><p>No {category.toLowerCase()} expenses yet.</p>
           <button onClick={() => chooseCategory('All')}>Show all expenses</button>
@@ -53,8 +55,8 @@ export function Expenses({ vehicle, expenses, search, detailRows }: {
     </div>
 }
 
-function ExpenseList({ rows, detailRows, partial, unit }: {
-  rows: LoadedExpense[], detailRows: LoadedExpense[], partial: boolean, unit: string
+function ExpenseList({ rows, detailRows, partial, vehicle, editExpense }: {
+  rows: LoadedExpense[], detailRows: LoadedExpense[], partial: boolean, vehicle: Vehicle, editExpense?: EditExpense
 }) {
   const sections = new Map<string, { entries: LoadedExpense[], cents: number }>()
   for (const row of rows) {
@@ -68,6 +70,6 @@ function ExpenseList({ rows, detailRows, partial, unit }: {
     <h3><span>{month ? monthName.format(new Date(month + '-01')) : 'Unknown date'}</span>{' '}
       <span className="expense-total">{partial || entries.some(row => row.pendingConfirmation || row.syncStatus) ? 'Partial total' : 'Total'} {formatExpenseAmount(cents)}</span>
     </h3>
-    <ExpenseActivity rows={entries} detailRows={detailRows} unit={unit} showNotes/>
+    <ExpenseActivity rows={entries} detailRows={detailRows} vehicle={vehicle} showNotes editExpense={editExpense}/>
   </section>)}</>
 }

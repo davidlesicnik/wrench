@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ExpenseActivity } from './ExpenseActivity'
+import { ExpenseActivity, type EditExpense } from './ExpenseActivity'
 import { Icon } from './Icon'
 import { LoadingRows } from './LoadingRows'
 import { formatExpenseAmount as money, useExpenseHistory, type LoadedExpense } from './expenseHistory'
@@ -38,9 +38,10 @@ function reminderRemaining(reminder: Reminder, mileage: Overview['mileage']) {
   return reminder.remaining ?? (reminder.dueOdometer !== null && mileage ? reminder.dueOdometer - mileage.value : null)
 }
 
-export function Home({ vehicle, expenses, reminders, overview, today, pending, detailRows }: {
+export function Home({ vehicle, expenses, reminders, overview, today, pending, detailRows, editExpense }: {
   vehicle: Vehicle, expenses: ReturnType<typeof useExpenseHistory>, reminders: MaintenanceData,
   overview: Overview | null, today: string, pending: LoadedExpense[], detailRows: LoadedExpense[]
+  editExpense?: EditExpense
 }) {
   const { history, error, refresh } = expenses
   const expensesPath = `/vehicles/${vehicle.id}/expenses`
@@ -96,8 +97,9 @@ export function Home({ vehicle, expenses, reminders, overview, today, pending, d
     </p>}
 
     <section className="home-activity" aria-labelledby="home-activity-title">
-      <header><h2 id="home-activity-title">Recent activity</h2><Link to={expensesPath} state={{ resetExpenseCategory: true }}>View all</Link></header>
-      {recent.length > 0 ? <ExpenseActivity rows={recent} detailRows={detailRows} unit={unit}/> : overview ?
+      <header><h2 id="home-activity-title">Recent activity</h2><Link to={expensesPath} data-expense-return-focus
+        state={{ resetExpenseCategory: true }}>View all</Link></header>
+      {recent.length > 0 ? <ExpenseActivity rows={recent} detailRows={detailRows} vehicle={vehicle} editExpense={editExpense}/> : overview ?
         <p className="panel-card home-note">{partial ? 'No activity in the available categories.' : 'No activity yet.'}</p>
         : !error && <LoadingRows label="Loading vehicle activity…"/>}
     </section>

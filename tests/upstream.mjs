@@ -3,13 +3,20 @@ import { readFile } from 'node:fs/promises'
 
 const fixtures = new URL('./fixtures/lubelogger/', import.meta.url)
 const records = new Map()
+let expenseId = 100
 for (const id of [4, 5, 6]) {
   records.set(id + 'gas', [
-    { id: 1, date: '10/31/2026', cost: 5, notes: 'October fill' },
-    { id: 2, date: '2026-11-01T00:00:00+14:00', cost: '12.34', notes: 'November fill' }
+    { id: id * 10 + 1, date: '10/31/2026', cost: 5, notes: 'October fill' },
+    { id: id * 10 + 2, date: '2026-11-01T00:00:00+14:00', cost: '12.34', notes: 'November fill' }
   ])
-  records.set(id + 'service', [{ id: 1, date: '11/2/2026', cost: 7.66, description: 'November service' }])
+  records.set(id + 'service', [{ id: id * 10 + 1, date: '11/2/2026', cost: 7.66, description: 'November service' }])
 }
+records.set('3gas', [
+  { id: 31, date: '2024-03-01', cost: 25, notes: 'Previous charge', odometer: 1100, fuelConsumed: 50,
+    startingSoc: 0, endingSoc: 50, isFillToFull: true, missedFuelUp: false },
+  { id: 32, date: '2024-03-02', cost: 31, notes: 'Second charge', odometer: 1200, fuelConsumed: 60,
+    startingSoc: 20, endingSoc: 80, isFillToFull: true, missedFuelUp: false }
+])
 records.set('7gas', [
   { id: 1, date: '10/27/2026', cost: 10, odometer: '1000', fuelConsumed: '30', isFillToFull: 'True' },
   { id: 2, date: '10/31/2026', cost: 20, odometer: '1100', fuelConsumed: '7', isFillToFull: 'True' },
@@ -22,6 +29,10 @@ records.set('7service', [
   { id: 1, date: '11/29/2026', cost: 25, description: 'Tire rotation', notes: 'Front to rear', odometer: '1900' },
   { id: 2, date: '12/1/2026', cost: 100, description: 'Future service', odometer: '2200' }
 ])
+records.set('9gas', ['chromium', 'webkit'].map((browser, index) => ({
+  id: 91 + index, date: '2026-11-30', cost: 20, notes: 'Imported reading ' + browser, odometer: -1,
+  fuelConsumed: 0, isFillToFull: true, missedFuelUp: false
+})))
 let reminderId = 2
 const reminders = [
   { Id: '1', VehicleId: '7', Description: 'Inspection', UserMetric: 'Date', Urgency: 'NotUrgent', DueDate: '2027-01-20' },
@@ -68,26 +79,48 @@ createServer(async (req, res) => {
     return res.end(JSON.stringify({ success: true }))
   }
   if (url.pathname === '/prefix/api/vehicle/odometerrecords/latest') return res.end('1900')
-  const match = /^\/prefix\/api\/vehicle\/(gas|service|repair|upgrade|tax)records(\/add)?$/.exec(url.pathname)
+  const match = /^\/prefix\/api\/vehicle\/(gas|service|repair|upgrade|tax)records(?:\/(add|update))?$/.exec(url.pathname)
   if (match) {
     if (req.headers['culture-invariant'] !== 'true') return res.writeHead(400).end()
     if (req.method === 'GET' && !match[2]) {
       const id = url.searchParams.get('vehicleId')
       if (id === '6' && match[1] === 'repair') return res.writeHead(502).end()
-      return res.end(JSON.stringify(records.get(id + match[1]) ?? []))
+      const recordId = url.searchParams.get('id')
+      let rows = records.get(id + match[1]) ?? []
+      if (id === '3' && match[1] === 'gas') {
+        // The API reports estimated energy used since the previous charge.
+        rows = rows.map((row, index) => index === 0 ? row : { ...row,
+          fuelConsumed: (rows[index - 1].endingSoc - row.startingSoc) * row.fuelConsumed / (row.endingSoc - row.startingSoc) })
+      }
+      return res.end(JSON.stringify(recordId ? rows.filter(row => String(row.id) === recordId) : rows))
     }
-    if (req.method !== 'POST' || !match[2]) return res.writeHead(405).end()
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
+    if (req.method === 'PUT' && match[2] === 'update') {
+      if (req.headers['content-type'] !== 'application/json') return res.writeHead(415).end()
+      const { id, ...fields } = JSON.parse(Buffer.concat(chunks).toString())
+      const rows = [...records].find(([key, rows]) => key.endsWith(match[1]) && rows.some(row => String(row.id) === id))?.[1]
+      const index = rows?.findIndex(row => String(row.id) === id) ?? -1
+      if (index < 0) return res.writeHead(404).end()
+      const previous = rows[index]
+      for (const field of ['tags', 'files', 'extraFields', 'startingSoc', 'endingSoc']) {
+        if (JSON.stringify(fields[field]) !== JSON.stringify(previous[field])) return res.writeHead(422).end()
+      }
+      rows[index] = { ...previous, ...fields }
+      return res.end(JSON.stringify({ success: true }))
+    }
+    if (req.method !== 'POST' || match[2] !== 'add') return res.writeHead(405).end()
     const form = Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString()))
     if (!form.vehicleId || !/^(?:\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2})$/.test(form.date)) return res.writeHead(400).end()
     const key = form.vehicleId + match[1]
     const rows = records.get(key) ?? []
     if (form.notes?.startsWith('Normalize on read: ')) form.notes = form.notes.slice('Normalize on read: '.length)
-    rows.push({ ...form, id: rows.length + 1 })
+    const id = ++expenseId
+    rows.push({ ...form, id, tags: 'fixture', files: [{ name: 'Receipt', location: '/receipt.png' }],
+      extraFields: [{ name: 'Shop', value: 'Fixture shop' }], ...(match[1] === 'gas' ? { startingSoc: 34, endingSoc: 87 } : {}) })
     records.set(key, rows)
     if (match[1] === 'service' && form.description?.startsWith('Maintenance recovery ')) return req.socket.destroy()
-    return res.end(match[1] === 'service' ? JSON.stringify({ success: true, additionalData: { recordId: rows.length } }) : 'true')
+    return res.end(match[1] === 'service' ? JSON.stringify({ success: true, additionalData: { recordId: id } }) : 'true')
   }
   if (req.url !== '/prefix/api/vehicles' || req.method !== 'GET') return res.writeHead(404).end()
   res.end(await readFile(new URL('garage.json', fixtures)))

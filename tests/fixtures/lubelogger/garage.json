@@ -1,11 +1,11 @@
 [
   {"id":1,"year":2021,"make":"Example","model":"Tourer","licensePlate":"TEST-01","soldDate":null,"isElectric":false,"imageLocation":"/images/tourer.png","useHours":false,"odometerUnit":"km"},
   {"id":2,"year":2024,"make":"Example","model":"Volt","licensePlate":null,"soldDate":" ","isElectric":true,"imageLocation":"/defaults/noimage.png","useHours":false,"odometerUnit":"mi"},
-  {"id":3,"year":2012,"make":"Example","model":"Classic","licensePlate":"TEST-03","soldDate":"2024-04-03","isElectric":false,"imageLocation":null,"useHours":false,"odometerUnit":"km"},
+  {"id":3,"year":2012,"make":"Example","model":"Classic","licensePlate":"TEST-03","soldDate":"2024-04-03","isElectric":true,"imageLocation":null,"useHours":false,"odometerUnit":"km"},
   {"id":4,"year":2026,"make":"Monthly","model":"Chromium"},
   {"id":5,"year":2026,"make":"Monthly","model":"WebKit"},
   {"id":6,"year":2026,"make":"Partial","model":"History"},
   {"id":7,"year":2021,"make":"Home","model":"Fixture","odometerUnit":"km"},
   {"id":8,"year":2024,"make":"Maintenance","model":"Chromium","odometerUnit":"km"},
-  {"id":9,"year":2024,"make":"Maintenance","model":"WebKit","odometerUnit":"mi"}
+  {"id":9,"year":2024,"make":"Maintenance","model":"WebKit","isElectric":false,"odometerUnit":"mi"}
 ]

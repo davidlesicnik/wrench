@@ -33,8 +33,8 @@ export async function serveApi(req, res) {
     return res.writeHead(412).end()
   }
   if (req.url === '/api/session' && req.method === 'GET') return res.writeHead(204).end()
-  const match = /^\/api\/vehicles\/([1-9]\d*)\/expenses$/.exec(req.url)
-  if (match) return expenses(req, res, match[1], base, apiKey)
+  const match = /^\/api\/vehicles\/([1-9]\d*)\/expenses(?:\/([1-9]\d*))?$/.exec(req.url)
+  if (match) return expenses(req, res, match[1], base, apiKey, match[2])
   const maintenanceRoute = /^\/api\/vehicles\/([1-9]\d*)\/(reminders|odometer|maintenance-service)(?:\/([1-9]\d*))?$/.exec(req.url)
   if (maintenanceRoute && (!maintenanceRoute[3] || maintenanceRoute[2] === 'reminders')) {
     return maintenance(req, res, maintenanceRoute[1], maintenanceRoute[2], maintenanceRoute[3], base, apiKey, scope)
