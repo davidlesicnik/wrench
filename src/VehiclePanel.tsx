@@ -92,7 +92,7 @@ export function VehiclePanel({ title, vehicle, owner, refreshExpenses, addRemind
   }
 
   return <main className="vehicle-panel" data-entering={animateEntrance}>
-    <header className={customHeader ? 'panel-toolbar panel-toolbar-home' : 'panel-toolbar'} ref={toolbar} data-compact={!customHeader && compact}>
+    <header className={customHeader ? 'panel-toolbar panel-toolbar-home' : 'panel-toolbar'} ref={toolbar} data-compact={customHeader || compact}>
       <Link to="/" className="toolbar-button" aria-label="My vehicles"><Icon name="back"/></Link>
       {headerContent ?? <span className="toolbar-title" aria-hidden="true">{title}</span>}
       <button className="toolbar-button toolbar-add" aria-label={addReminder ? "Add reminder" : "Add expense"} ref={addButton}
@@ -102,7 +102,7 @@ export function VehiclePanel({ title, vehicle, owner, refreshExpenses, addRemind
             addReminder()
           } else openEditor(event)
         }}>
-        <Icon name="plus"/>
+        <Icon name="plus"/>{addReminder && <span className="toolbar-action-label">Add reminder</span>}
       </button>
     </header>
     {!customHeader && <div className="panel-heading" ref={heading}>

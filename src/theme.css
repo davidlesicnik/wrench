@@ -10,11 +10,10 @@
   --on-action: light-dark(#fff, #102033);
   --accent-surface: light-dark(#e8f1fc, #1b3046);
   --selection: light-dark(#e9eaf0, #38383e);
-  --glass-rim: light-dark(rgb(255 255 255 / 86%), rgb(255 255 255 / 21%));
-  --glass-sheen: linear-gradient(155deg, light-dark(rgb(255 255 255 / 40%), rgb(200 222 255 / 12%)), transparent 60%);
-  --glass-edge: inset 0 1px 0 rgb(255 255 255 / 18%), inset 0 -1px 0 rgb(0 0 0 / 12%);
-  --glass-shadow: 0 5px 18px light-dark(rgb(29 54 88 / 16%), rgb(0 0 0 / 45%));
-  --glass-blur: blur(13px) saturate(155%);
+  --glass-rim: light-dark(rgb(50 63 83 / 14%), rgb(255 255 255 / 16%));
+  --glass-sheen: linear-gradient(155deg, light-dark(rgb(255 255 255 / 18%), rgb(206 223 255 / 3%)), transparent 60%);
+  --glass-shadow: 0 4px 14px light-dark(rgb(26 39 61 / 10%), rgb(0 0 0 / 31%));
+  --glass-blur: blur(16px) saturate(135%);
   --radius: 1.125rem;
   --panel-width: 49rem;
   --panel-gutter: clamp(1rem, 4vw, 2rem);

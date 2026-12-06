@@ -197,18 +197,20 @@ export function ReminderEditor({ initial: base, mode, unit, data, close, saved, 
         <button className="discard-button" onClick={() => { draft.clear(); finish() }}>Discard</button>
       </div>
     </div>}
-    <form id={formId} hidden={discard} className="maintenance-sheet-body editor-fields" onSubmit={event => void submit(event, finish)}>
+    <form id={formId} hidden={discard} className="editor-fields" onSubmit={event => void submit(event, finish)}>
       {error && <p role="alert">{error}</p>}
       <fieldset disabled={busy || uncertain}>
-        {mode !== 'schedule' && <label>Reminder<input required value={description} onChange={event => setDescription(event.target.value)} placeholder="Oil change"/></label>}
+        {mode !== 'schedule' && <div className="editor-field-group">
+          <label>Reminder<input required value={description} onChange={event => setDescription(event.target.value)} placeholder="Oil change"/></label>
+        </div>}
         <SegmentedControl label="Schedule" options={metrics} value={metric}
           select={setMetric} haptics={false} renderLabel={value => value === 'Odometer' ? (unit === 'h' ? 'Hours' : 'Mileage') : value}/>
-        {metric !== 'Odometer' && <>
+        {metric !== 'Odometer' && <div className="editor-field-group">
           <label>Due date<input type="date" required value={dueDate} onChange={event => setDate(event.target.value)}/></label>
           {mode === 'add' && <div className="maintenance-actions">{[1, 12].map(months => <button type="button" className="secondary" key={months}
             onClick={() => setDate(datePreset(todayDate(), months))}>In 1 {months === 1 ? 'month' : 'year'}</button>)}</div>}
-        </>}
-        {metric !== 'Date' && <>
+        </div>}
+        {metric !== 'Date' && <div className="editor-field-group">
           <label>{exact ? `${unit === 'h' ? 'Operating hours' : 'Odometer'} target (${unit})` : `Remind me in (${unit})`}
             <input inputMode="numeric" required value={exact ? odometer : distance}
               onChange={event => (exact ? setOdometer : setDistance)(event.target.value)}/></label>
@@ -226,9 +228,9 @@ export function ReminderEditor({ initial: base, mode, unit, data, close, saved, 
           </>}
           {mode === 'add' && <label className="maintenance-check"><input type="checkbox" checked={exact}
             onChange={event => setExact(event.target.checked)}/>{unit === 'h' ? 'At a specific number of hours' : 'At a specific odometer reading'}</label>}
-        </>}
+        </div>}
         {metric === 'Both' && <p className="home-note">Whichever comes first</p>}
-        {mode !== 'schedule' && <details open={mode === 'edit' ? true : undefined}>
+        {mode !== 'schedule' && <details className="editor-field-group" open={mode === 'edit' ? true : undefined}>
           <summary>Notes and tags</summary>
           <label>Notes<textarea value={notes} onChange={event => setNotes(event.target.value)}/></label>
           <label>Tags (space separated)<input value={tags} onChange={event => setTags(event.target.value)}/></label>

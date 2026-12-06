@@ -249,7 +249,7 @@ export function ExpenseForm({ url, close, saved, linked, enqueue, unit, electric
       {conflict && edit && !edit.latest && <div><button type="button" className="secondary" onClick={edit.refresh}>Reload latest expense</button></div>}
       {reviewed && !conflict && <p className="home-note" role="status">Save will apply only the fields you change to the latest record.</p>}
       {linked && <p className="home-note service-outcome" role="status">{linked.outcome}</p>}
-      <fieldset disabled={busy || uncertain} aria-label="Expense details">
+      <fieldset className="editor-field-group" disabled={busy || uncertain} aria-label="Expense details">
         {!linked && !edit && <label>Expense type<select name="type" value={type} onChange={event => {
           playHaptic('selection')
           setType(event.target.value)
@@ -279,15 +279,15 @@ export function ExpenseForm({ url, close, saved, linked, enqueue, unit, electric
           {fieldMessage('endingSoc')}
         </>}
       </fieldset>
-      {(type === 'Fuel' || (type === 'Tax' && !edit)) && <fieldset className="editor-options" disabled={busy || uncertain} aria-label="Options">
+      {(type === 'Fuel' || (type === 'Tax' && !edit)) && <fieldset className="editor-field-group editor-options" disabled={busy || uncertain} aria-label="Options">
         {type === 'Fuel' ? <><Switch label={electric ? 'Charged to full' : 'Filled to full'} name="isFillToFull" defaultChecked={String(row?.isFillToFull ?? queued?.body.isFillToFull).toLowerCase() !== 'false'}/>
           <Switch label={electric ? 'Missed charge' : 'Missed fuel-up'} name="missedFuelUp" defaultChecked={String(row?.missedFuelUp ?? queued?.body.missedFuelUp).toLowerCase() === 'true'}/>
         </> : <Switch label="Recurring tax" name="isRecurring" defaultChecked={queued?.body.isRecurring === true}/>}
       </fieldset>}
-      <fieldset disabled={busy || uncertain}>
+      <fieldset className="editor-field-group" disabled={busy || uncertain}>
         <label>Notes<textarea name="notes" rows={2} defaultValue={row?.notes ?? queuedValue('notes')}/></label>
       </fieldset>
-      {linked && <fieldset disabled={busy}>{linked.fields}</fieldset>}
+      {linked && <fieldset className="editor-field-group" disabled={busy}>{linked.fields}</fieldset>}
     </div>
   </form>
   {removal && <section className="discard-prompt">

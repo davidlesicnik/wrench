@@ -97,23 +97,18 @@
   background: var(--canvas);
   padding: 1rem;
 }
-.maintenance-sheet-body fieldset { display: grid; gap: .75rem; border: 0; padding: 0; margin: 0; min-width: 0; }
-.maintenance-sheet-body label { display: grid; gap: .375rem; }
-.maintenance-sheet-body :is(input:not([type=checkbox]), textarea) {
-  width: 100%; padding: .75rem; min-width: 0; border: 1px solid var(--line);
-  border-radius: .75rem; color: var(--ink); background: var(--paper); font: inherit;
-}
-.maintenance-sheet-body .maintenance-check, .editor-fields .maintenance-check { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+.editor-fields .maintenance-check { justify-content: start; gap: .5rem; }
 .maintenance-check input { flex: none; width: 1.15rem; min-height: 0; height: 1.15rem; accent-color: var(--action); }
-.maintenance-sheet-body details label { margin-top: .75rem; }
 .maintenance-sheet-body > a { display: grid; place-items: center; min-height: 44px; }
 .reminder-editor[open] { display: flex; flex-direction: column; }
 .reminder-editor .editor-fields[hidden] { display: none; }
 .reminder-editor .editor-bar { flex: none; }
+.reminder-editor .editor-fields > fieldset { display: grid; gap: .75rem; border: 0; padding: 0; margin: 0; min-width: 0; }
+.reminder-editor .editor-field-group label:not(:first-child) { border-top: 1px solid var(--line); }
+.reminder-editor .editor-field-group .home-note { padding-block: .35rem; }
+.reminder-editor .maintenance-actions button { padding-inline: .5rem; }
 .maintenance-values { margin: 0; }
 .maintenance-values dt { color: var(--muted); font-size: .875rem; }
 .maintenance-values dd { margin: .25rem 0 .75rem; }
 .maintenance-values dd:last-child { margin-bottom: 0; }
-.expense-editor .editor-fields .maintenance-check { justify-content: start; }
-.expense-editor .editor-fields .maintenance-check input { flex: 0 0 1.15rem; width: 1.15rem; padding: 0; }
-.expense-editor .editor-fields .maintenance-service-actions { padding: .5rem 0 0; }
+.maintenance-service-actions { border: 0; padding: .5rem 0 0; margin: 0; min-width: 0; }
