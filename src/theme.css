@@ -28,6 +28,8 @@
 }
 
 :root:has(.bottom-nav) {
+  /* Keep the bars aligned when a vehicle tab fits in the viewport. */
+  overflow-y: scroll;
   scroll-padding-top: var(--sticky-header-space);
   scroll-padding-bottom: var(--bottom-nav-space);
 }

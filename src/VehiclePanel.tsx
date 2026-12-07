@@ -9,14 +9,14 @@ import { odometerUnit, type Vehicle } from './vehicles'
 import { useDraftKeys } from './editorDraft'
 import type { Owner } from './offlineAccess'
 
-export function VehiclePanel({ title, vehicle, owner, refreshExpenses, addReminder, headerContent, enqueueExpense, animateEntrance, children }: {
+export function VehiclePanel({ title, vehicle, owner, refreshExpenses, addReminder, showVehicleContext, enqueueExpense, animateEntrance, children }: {
   title: string
   vehicle: Vehicle
   owner: Owner
   refreshExpenses: () => void
   addReminder?: () => void
   enqueueExpense?: (body: ExpenseInput) => Promise<void>
-  headerContent?: ReactNode
+  showVehicleContext: boolean
   animateEntrance: boolean
   children: (openExpense: (event?: MouseEvent<HTMLButtonElement>) => void) => ReactNode
 }) {
@@ -25,39 +25,39 @@ export function VehiclePanel({ title, vehicle, owner, refreshExpenses, addRemind
   const activeEditor = useRef<symbol | null>(null)
   const focusFrame = useRef(0)
   const [saved, setSaved] = useState(false)
-  const [compact, setCompact] = useState(false)
   const addButton = useRef<HTMLButtonElement>(null)
   const editorTrigger = useRef<HTMLButtonElement | null>(null)
   const toolbar = useRef<HTMLElement>(null)
   const heading = useRef<HTMLDivElement>(null)
   const draftKeys = useDraftKeys()
   const resumeExpense = !addReminder && draftKeys.includes('expense')
+  const addLabel = addReminder ? 'Add reminder' : 'Add expense'
 
-  const customHeader = headerContent !== undefined
   useLayoutEffect(() => {
     const root = document.documentElement
     const element = toolbar.current!
-    const measure = () => root.style.setProperty('--sticky-header-space', `${Math.ceil(element.getBoundingClientRect().height + 8)}px`)
+    const panel = element.parentElement!
+    const titleRow = heading.current!
+    function updateTitle() {
+      const { top, height } = titleRow.getBoundingClientRect()
+      const progress = (element.getBoundingClientRect().bottom - top) / height
+      panel.style.setProperty('--title-progress', String(Math.min(1, Math.max(0, progress))))
+    }
+    const measure = () => {
+      root.style.setProperty('--sticky-header-space', `${Math.ceil(element.getBoundingClientRect().height + 8)}px`)
+      updateTitle()
+    }
     const observer = new ResizeObserver(measure)
     observer.observe(element)
-    measure()
-    return () => { observer.disconnect(); root.style.removeProperty('--sticky-header-space') }
-  }, [])
-  useLayoutEffect(() => {
-    if (customHeader) return
-    const titleElement = heading.current!.querySelector('h1')!
-    const updateTitle = () => setCompact(
-      titleElement.getBoundingClientRect().bottom <= toolbar.current!.getBoundingClientRect().bottom
-    )
-    updateTitle()
+    observer.observe(titleRow)
     window.addEventListener('scroll', updateTitle, { passive: true })
-    window.addEventListener('resize', updateTitle)
+    measure()
     return () => {
+      observer.disconnect()
       window.removeEventListener('scroll', updateTitle)
-      window.removeEventListener('resize', updateTitle)
+      root.style.removeProperty('--sticky-header-space')
     }
-  }, [title, customHeader])
-
+  }, [])
   useLayoutEffect(() => {
     setEditor(null)
     setSaved(false)
@@ -92,22 +92,21 @@ export function VehiclePanel({ title, vehicle, owner, refreshExpenses, addRemind
   }
 
   return <main className="vehicle-panel" data-entering={animateEntrance}>
-    <header className={customHeader ? 'panel-toolbar panel-toolbar-home' : 'panel-toolbar'} ref={toolbar} data-compact={customHeader || compact}>
-      <Link to="/" className="toolbar-button" aria-label="My vehicles"><Icon name="back"/></Link>
-      {headerContent ?? <span className="toolbar-title" aria-hidden="true">{title}</span>}
-      <button className="toolbar-button toolbar-add" aria-label={addReminder ? "Add reminder" : "Add expense"} ref={addButton}
+    <header className="panel-toolbar" ref={toolbar}>
+      <Link to="/" className="toolbar-button" aria-label="My vehicles" title="My vehicles"><Icon name="back"/></Link>
+      <span className="toolbar-title" aria-hidden="true">{title}</span>
+      <button className="toolbar-button toolbar-add" aria-label={addLabel} title={addLabel} ref={addButton}
         onClick={event => {
           if (addReminder) {
             event.currentTarget.focus({ preventScroll: true })
             addReminder()
           } else openEditor(event)
         }}>
-        <Icon name="plus"/>{addReminder && <span className="toolbar-action-label">Add reminder</span>}
+        <Icon name="plus"/>
       </button>
     </header>
-    {!customHeader && <div className="panel-heading" ref={heading}>
-      <h1 tabIndex={-1}>{title}</h1><p>{vehicle.year} {vehicle.make} {vehicle.model}</p>
-    </div>}
+    <div className="panel-heading" ref={heading}><h1 tabIndex={-1} title={title}>{title}</h1></div>
+    {showVehicleContext && <p className="vehicle-context">{vehicle.year} {vehicle.make} {vehicle.model}</p>}
     {saved && <p className="panel-save-status" role="status">{enqueueExpense ? "Expense saved on this device." : "Expense saved."}</p>}
     {resumeExpense && !editor && <div className="panel-card recovery-banner">
       <div><button className="secondary" onClick={openEditor}>Resume expense draft</button></div>

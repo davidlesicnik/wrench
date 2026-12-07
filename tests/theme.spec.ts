@@ -63,7 +63,6 @@ test('keeps glass legible and gives the expense editor a solid surface', async (
   const add = toolbar.getByRole('button', { name: 'Add expense' })
   await expect(page.getByRole('button', { name: /Tire rotation/ })).toBeVisible()
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
-  await expect(toolbar).toHaveAttribute('data-compact', 'true')
 
   const alpha = (surface: HTMLElement) => {
     const canvas = document.createElement('canvas')
@@ -86,7 +85,6 @@ test('keeps glass legible and gives the expense editor a solid surface', async (
   expect(await sheet.evaluate(alpha)).toBe(1)
   await sheet.getByRole('button', { name: 'Cancel' }).click()
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
-  await expect(toolbar).toHaveAttribute('data-compact', 'true')
   for (const surface of [nav, toolbar]) {
     await expect(surface).toHaveCSS('backdrop-filter', 'none')
     expect(await surface.evaluate(alpha)).toBe(1)
@@ -187,7 +185,7 @@ test('keeps the toolbar reachable with enlarged text and a short viewport', asyn
   await expect(page.getByText('This month to date')).toBeVisible()
   await expect(page.getByRole('button', { name: /Tire rotation/ })).toBeVisible()
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
-  await expect(page.locator('.panel-toolbar')).toHaveAttribute('data-compact', 'true')
+  await expect(page.locator('.panel-toolbar')).toBeInViewport({ ratio: 1 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 
   await page.getByRole('button', { name: 'Add expense' }).click()
@@ -209,27 +207,94 @@ test('keeps navigation compact and labeled on a short screen at 200% text', asyn
   await expect(heading).toBeVisible()
   expect((await heading.boundingBox())!.height).toBeLessThan(60)
 
+  const toolbar = page.locator('.panel-toolbar')
   const nav = page.getByRole('navigation', { name: 'Main navigation' })
-  expect((await nav.boundingBox())!.height).toBeLessThan(112)
+  const layout = () => Promise.all([toolbar.boundingBox(), nav.boundingBox()])
+  const statsLayout = await layout()
+  expect(statsLayout[1]!.height).toBeLessThan(112)
   for (const name of ['Home', 'Expenses', 'Statistics', 'Maintenance']) {
     const tab = nav.getByRole('link', { name })
     await expect(tab).toBeInViewport({ ratio: 1 })
     expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await tab.click()
+    await expect(tab).toHaveAttribute('aria-current', 'page')
+    await expect.poll(layout).toEqual(statsLayout)
   }
-  await nav.getByRole('link', { name: 'Maintenance' }).click()
-  const add = page.getByRole('button', { name: 'Add reminder' })
-  await expect(add.getByText('Add reminder')).toBeHidden()
+  const add = toolbar.getByRole('button', { name: 'Add reminder' })
+  await expect(add).toHaveAttribute('title', 'Add reminder')
   await add.click()
   await expect(page.getByRole('dialog', { name: 'New reminder' })).toBeVisible()
 })
 
-test('labels the maintenance toolbar action when there is room', async ({ page }) => {
+test('keeps the vehicle toolbar on one line and aligned across all tabs', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/vehicles/7/maintenance')
-  const add = page.locator('.panel-toolbar').getByRole('button', { name: 'Add reminder' })
-  await expect(add.getByText('Add reminder')).toBeVisible()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const model = 'Fixture with a vehicle model name long enough to overflow the toolbar'
+  await page.route('/api/vehicles', async route => {
+    const response = await route.fetch()
+    const vehicles = await response.json()
+    await route.fulfill({ response, json: vehicles.map((vehicle: { id: number }) =>
+      vehicle.id === 7 ? { ...vehicle, model } : vehicle) })
+  })
+  await page.goto('/vehicles/7/home')
+  const toolbar = page.locator('.panel-toolbar')
+  const nav = page.getByRole('navigation', { name: 'Main navigation' })
+  const heading = page.getByRole('heading', { level: 1 })
+  const compact = toolbar.locator('.toolbar-title')
+  const back = toolbar.getByRole('link', { name: 'My vehicles' })
+  const add = toolbar.getByRole('button', { name: /Add (expense|reminder)/ })
+  const layout = () => Promise.all([toolbar, compact, back, add, nav].map(item => item.boundingBox()))
+
+  await expect(heading).toContainText(model)
+  for (const title of [heading, compact]) {
+    await expect(title).toHaveCSS('white-space', 'nowrap')
+    await expect(title).toHaveCSS('text-overflow', 'ellipsis')
+    expect(await title.evaluate(element => element.scrollWidth)).toBeGreaterThan((await title.boundingBox())!.width)
+  }
+  const homeLayout = await layout()
+  for (const control of [back, add]) {
+    expect(await control.boundingBox()).toMatchObject({ width: 44, height: 44 })
+  }
+
+  for (const tab of ['Expenses', 'Statistics', 'Maintenance']) {
+    await nav.getByRole('link', { name: tab }).click()
+    await expect(heading).toHaveText(tab)
+    await expect(compact).toHaveText(tab)
+    await expect.poll(layout).toEqual(homeLayout)
+  }
+  await expect(add).toHaveAccessibleName('Add reminder')
   await add.click()
   await expect(page.getByRole('dialog', { name: 'New reminder' })).toBeVisible()
+})
+
+test('collapses the large title into the sticky toolbar as the page scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 568 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/vehicles/7/expenses?through=2026-11-30')
+  await expect(page.getByRole('button', { name: /Tire rotation/ })).toBeVisible()
+  const heading = page.getByRole('heading', { name: 'Expenses', exact: true })
+  const compact = page.locator('.toolbar-title')
+  await expect(heading).toHaveCSS('opacity', '1')
+  await expect(compact).toHaveCSS('opacity', '0')
+  const size = (title: Element) => parseFloat(getComputedStyle(title).fontSize)
+  expect(await heading.evaluate(size)).toBeGreaterThan(await compact.evaluate(size))
+
+  const scrollDistance = (await page.locator('.panel-heading').boundingBox())!.height
+  await page.evaluate(distance => scrollTo(0, distance / 2), scrollDistance)
+  const compactOpacity = () => compact.evaluate(title => Number(getComputedStyle(title).opacity))
+  await expect.poll(compactOpacity).toBeGreaterThan(.1)
+  expect(await compactOpacity()).toBeLessThan(.9)
+  await expect(compact).not.toHaveCSS('transform', 'none')
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(compact).toHaveCSS('transform', 'none')
+  await expect(heading).toHaveCSS('transform', 'none')
+  await page.evaluate(distance => scrollTo(0, distance + 1), scrollDistance)
+  await expect(compact).toHaveCSS('opacity', '1')
+  await expect(heading).toHaveCSS('opacity', '0')
+  await page.evaluate(() => scrollTo(0, 0))
+  await expect(heading).toHaveCSS('opacity', '1')
+  await expect(compact).toHaveCSS('opacity', '0')
 })
 
 test('keeps the reminder toolbar visible while its fields scroll', async ({ page }) => {

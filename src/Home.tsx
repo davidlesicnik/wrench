@@ -20,21 +20,6 @@ const kmPerMile = 1.609344
 
 type Overview = ReturnType<typeof homeOverview>
 
-export function HomeVehicleHeader({ vehicle, mileage, loading, unavailable }: {
-  vehicle: Vehicle, mileage: Overview['mileage'], loading: boolean, unavailable: boolean
-}) {
-  return <div className="home-vehicle">
-    <h1 tabIndex={-1}>{vehicle.make} {vehicle.model}</h1>
-    <p className="home-vehicle-meta">
-      {mileage
-        ? <span className="home-mileage">{reading.format(mileage.value)} {odometerUnit(vehicle)}</span>
-        : loading ? <span className="home-reading-placeholder" aria-hidden="true"/> : unavailable ? 'Reading unavailable' : 'No reading yet'}
-      {mileage && <span className="home-reading-date"><span className="visually-hidden">Recorded on </span>
-        <time dateTime={mileage.date}>{longDate.format(new Date(mileage.date))}</time></span>}
-    </p>
-  </div>
-}
-
 function reminderRemaining(reminder: Reminder, mileage: Overview['mileage']) {
   return reminder.remaining ?? (reminder.dueOdometer !== null && mileage ? reminder.dueOdometer - mileage.value : null)
 }

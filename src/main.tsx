@@ -7,7 +7,7 @@ import { Expenses } from './Expenses'
 import { Maintenance } from './Maintenance'
 import { canDeleteLocalService, useMaintenance } from './maintenanceData'
 import { SegmentedControl } from './SegmentedControl'
-import { Home, HomeVehicleHeader } from './Home'
+import { Home } from './Home'
 import { homeOverview } from './homeOverview'
 import { LoadingRows } from './LoadingRows'
 import { Statistics } from './Statistics'
@@ -319,7 +319,7 @@ function VehicleScreens({ garage, vehicle, active, search, scrollPositions, anim
   return <>
     <VehiclePanel title={active === 'home' ? vehicle.make + ' ' + vehicle.model : screenTitles[active as keyof typeof screenTitles]} vehicle={vehicle} owner={garage}
       animateEntrance={animateEntrance}
-      headerContent={active === 'home' ? <HomeVehicleHeader vehicle={vehicle} mileage={overview?.mileage ?? null} loading={!history.history && history.loading} unavailable={history.error || Boolean(history.history?.missing.length)}/> : undefined}
+      showVehicleContext={active !== 'home'}
       addReminder={active === 'maintenance' ? () => setAddingReminder(key) : undefined}
       refreshExpenses={history.refresh}
       enqueueExpense={offlineEnabled ? body => entries.enqueue({ kind: 'expenses', body }) : undefined}>
